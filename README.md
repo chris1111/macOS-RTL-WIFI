@@ -65,7 +65,7 @@ RTL8814BU stay out (fail-closed).
 
 | Family | USB IDs | Status |
 |---|---|---|
-| RTL8188EU / RTL8192EU | 28 | ✅ 8192EU tested (TL-WN823N, TL-WN822N, TL-WN821N); ✅ 8188EU tested (TL-WN725N, generic 0bda:0179) |
+| RTL8188EU / RTL8192EU | 28 | ✅ 8192EU tested (TL-WN823N, TL-WN822N, TL-WN821N, generic 0bda:818b); ✅ 8188EU tested (TL-WN725N, generic 0bda:0179) |
 | RTL8192CU era (8188CU/CUS/CTV/RU/92C) | 88 | implemented, not tested |
 | RTL8812AU | 36 | implemented, not tested |
 | RTL8821AU | 35 | ✅ tested (Archer T2U Plus, 20 MHz) |
@@ -85,11 +85,11 @@ the machine, but they need field logs for validation.
 
 ## Adapter compatibility list
 
-**15 adapters have been tested** (✅ working). If you have a dongle from this list that works, please open a ➤ [discussion](https://github.com/chris1111/macOS-RTL-WIFI/discussions) and let us know. Thank you.
+**16 adapters have been tested** (✅ working). If you have a dongle from this list that works, please open a ➤ [discussion](https://github.com/chris1111/macOS-RTL-WIFI/discussions) and let us know. Thank you.
 
 Legend:
 
-- ✅ **Tested** with this kext (1.1.2): connects, auto-rejoins after reboot.
+- ✅ **Tested** with this kext (1.1.1): connects, auto-rejoins after reboot.
 - (no mark) **Listed, not verified with this kext yet.** These adapters are included because they are known to work with the original Realtek macOS drivers (RtWlanU), and they use the same chipset families this kext supports. They are expected to work, but this is not confirmed. Reports are welcome: please include the USB ID (`ioreg -p IOUSB -l | grep -i -A3 "idVendor"`) and a log.
 
 - Acer UWA5
@@ -135,6 +135,7 @@ Legend:
 - Generic eBay RTL8188EU dongle (0bda:0179) ✅
 - Kextech MINI USB RTL8192
 - Generic RTL8811CU dongle (0bda:c811) ✅
+- Generic 802.11n NIC (0bda:818b, RTL8192EU) ✅
 - Linksys WUSB6300 V2
 - Linksys WUSB6400M
 - MLINK 96581 ✅ RTL8821CU
@@ -235,7 +236,7 @@ Primary upstream reference for the RTL8188EU hardware programming:
 
 The full upstream list — Linux `rtw88` / `rtl8xxxu`, OpenBSD `rtwn` and
 `net80211`, the OpenIntelWireless `itlwm` net80211 macOS integration, FreeBSD
-`rtwn`, `macOS Realtek USB Wi-Fi project`, `wireless-regdb`, Realtek firmware terms — is documented in
+`rtwn`, `wireless-regdb`, Realtek firmware terms — is documented in
 [CREDITS.md](CREDITS.md) and [SOURCES.md](SOURCES.md).
 
 ## License
@@ -248,7 +249,7 @@ redistribution licenses (not GPL-2.0); they are included in the same file.
 
 ## Status
 
-Current versions: kext **1.1.2**, RTLWiFiBar **8.8.4**. See
+Current versions: kext **1.1.1**, RTLWiFiBar **8.8.2**. See
 [RELEASE-NOTES-1.2.3.md](RELEASE-NOTES-1.2.3.md) and `docs/patch-history/` for
 what changed between releases. Re-verify on your own hardware after the first
 EFI swap.
