@@ -3,6 +3,8 @@
 Realtek USB Wi-Fi driver (RTL81xx / RTL88xx families) for Intel macOS
 ### Download Release ➦ [macOS-RTL-WIFI](https://github.com/chris1111/macOS-RTL-WIFI/releases)
 
+Project page: [chris1111.github.io/macOS-RTL-WIFI](https://chris1111.github.io/macOS-RTL-WIFI/) - Release 1.1.3
+
 ### Building the Project:
 
 - [x] `Clone and build macOS-RTL-WIFI:` Requirement Xcode 26
@@ -25,6 +27,35 @@ Monterey, macOS Ventura and macOS Tahoe. Working from macOS 11 to macOS 26
 1. Download `Release.zip` from the [releases page](https://github.com/chris1111/macOS-RTL-WIFI/releases) and run the installer package. Choose the OpenCore or Clover driver entry for your setup.
 2. Restart. The package installs the kext into your EFI folder, plus the menu bar app **RTLWiFiBar** and its launch agent.
 3. Plug in the adapter, click the RTLWiFiBar icon in the menu bar, choose your network and enter the router password. The network is remembered and rejoins automatically after a reboot (typically in 1-3 seconds).
+
+### Real Mac (Intel, without OpenCore or Clover)
+> **Warning:** `Install_RealMac.command` is for **real Intel Macs only**, booted without OpenCore
+> or Clover. On a Mac booted with OpenCore or Clover, use `Wireless USB macOS-RTL-WIFI.pkg`: the
+> bootloader injects the kext, and a second copy in `/Library/Extensions` would conflict with it.
+
+- **Compiled the project:** run `./Create_Build.tool`, open `Build/Release` and double-click
+  `Install_RealMac.command` (copied there from `tools/`, next to the kext and the app).
+- **Not compiled:** download `Release.zip` from the
+  [releases page](https://github.com/chris1111/macOS-RTL-WIFI/releases), unzip it and
+  double-click `Install_RealMac.command` (the kext, the app and the script are side by side;
+  right-click > Open if macOS blocks it).
+
+What the script does:
+1. Asks for the administrator password (it relaunches itself with `sudo`).
+2. Checks for an Intel Mac and for `macOS-RTL-WIFI.kext` and `RTLWiFiBar.app` next to it.
+3. Looks for OpenCore or Clover (NVRAM, logout hook, firmware vendor, SMC emulator, kext
+   already injected from the EFI). If it finds one, it stops, changes nothing and points to the
+   PKG; otherwise it asks you to confirm it is a real Mac (y/N).
+4. Warns if SIP kext protection is on (the kext is not signed by Apple: from Recovery run
+   `csrutil enable --without kext` or `csrutil disable`).
+5. Installs the kext in `/Library/Extensions` (`chmod -R 755`, `chown -R root:wheel`).
+6. Installs RTLWiFiBar.app in `/Applications` and its launch agent `Wlan.Software.plist`.
+7. Runs `touch /Library/Extensions/` so macOS rebuilds the kext cache.
+
+Nothing changes before step 5. Then allow the extension in System Settings > Privacy &
+Security and restart. Uninstall: run `./Install_RealMac.command --uninstall` from the same
+folder in Terminal. It stops the app, removes the launch agent, the app and the kext, and
+rebuilds the kext cache.
 
 **Good to know:** the driver is not an Apple Wi-Fi provider. The adapter appears as an Ethernet-style interface ("802.11n NIC") in System Settings > Network, not in the macOS Wi-Fi menu. Use the RTLWiFiBar menu to pick the network. macOS identifies network interfaces by MAC address, so a replacement dongle shows up as a new service ("802.11n NIC 2").
 
@@ -205,6 +236,9 @@ Products:
 
 - `Build/Release/macOS-RTL-WIFI.kext` — the driver.
 - `Build/Release/Wireless USB macOS-RTL-WIFI.pkg` — the installer package.
+- `Build/Release/RTLWiFiBar.app` — the menu bar app.
+- `Build/Release/Install_RealMac.command` — installer for real Intel Macs without OpenCore or
+  Clover (copied from `tools/`, see [Real Mac](#real-mac-intel-without-opencore-or-clover)).
   Before packaging, the tool copies the fresh kext into the
   `PKG/efifolderoc/` and `PKG/efifolderclover/` staging folders, so the EFI
   choices always carry the kext that was just built. When it finishes, it
@@ -249,7 +283,8 @@ redistribution licenses (not GPL-2.0); they are included in the same file.
 
 ## Status
 
-Current versions: kext **1.1.1**, RTLWiFiBar **8.8.2**. See
-[RELEASE-NOTES-1.2.3.md](RELEASE-NOTES-1.2.3.md) and `docs/patch-history/` for
+Current version: Release 1.1.3 (the kext version; `Create_Build.tool` updates this
+line from `Driver/Info.plist`). See
+[RELEASE-NOTES-1.2.4.md](RELEASE-NOTES-1.2.4.md) and `docs/patch-history/` for
 what changed between releases. Re-verify on your own hardware after the first
 EFI swap.

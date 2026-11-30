@@ -6,11 +6,12 @@
 #     - macOS-RTL-WIFI.kext
 #     - RTLWiFiBar.app   (the menu bar app, also installed by the pkg)
 #     - Wireless USB macOS-RTL-WIFI.pkg
+#     - Install_RealMac.command (real Intel Macs without OpenCore or Clover)
 #     - Support Donate.html
 #     - THIRD-PARTY-NOTICES.md and LICENSE-GPL-2.0.txt (license notices)
 #
-# If the release already exists, its assets are replaced on every
-# successful run.
+# Only one release is kept: every previous release (and its tag) is deleted
+# before the new one is created.
 #
 # The runner is pinned to macos-15 on purpose: the kext is Intel-only
 # (ARCHS=x86_64 is pinned in the Xcode project, so an Apple silicon runner
@@ -98,6 +99,9 @@ jobs:
           PKG="Build/Release/Wireless USB macOS-RTL-WIFI.pkg"
           test -s "${PKG}"
 
+          # --- real Mac installer: copied from tools/ and executable ---
+          test -x "Build/Release/Install_RealMac.command"
+
           # --- donation page: must carry the PayPal donation infos ---
           HTML="Build/Release/Support Donate.html"
           test -s "${HTML}"
@@ -118,6 +122,7 @@ jobs:
           ditto "Build/Release/macOS-RTL-WIFI.kext"            "${STAGE}/macOS-RTL-WIFI.kext"
           ditto "Build/Release/RTLWiFiBar.app"                 "${STAGE}/RTLWiFiBar.app"
           ditto "Build/Release/Wireless USB macOS-RTL-WIFI.pkg" "${STAGE}/Wireless USB macOS-RTL-WIFI.pkg"
+          ditto "Build/Release/Install_RealMac.command"         "${STAGE}/Install_RealMac.command"
           ditto "Build/Release/Support Donate.html"             "${STAGE}/Support Donate.html"
           # License notices that must accompany the distribution (Realtek
           # firmware licenses, OpenBSD/BSD/ISC notices, GPL-2.0)
@@ -142,6 +147,7 @@ jobs:
           codesign --verify --strict "${CHECK}/RTLWiFiBar.app" || \
             echo "::warning::RTLWiFiBar.app has no valid (ad-hoc) signature after the zip roundtrip"
           test -s "${CHECK}/Wireless USB macOS-RTL-WIFI.pkg"
+          test -x "${CHECK}/Install_RealMac.command"
           test -s "${CHECK}/Support Donate.html"
           test -s "${CHECK}/THIRD-PARTY-NOTICES.md"
           test -s "${CHECK}/LICENSE-GPL-2.0.txt"
@@ -193,7 +199,7 @@ jobs:
             2>/dev/null || printf '?')"
           # The release tag and title follow the kext version, so nothing has
           # to be edited here for a new version. An app-only change keeps the
-          # same tag and simply replaces the assets.
+          # same tag: the release is rebuilt with the new assets.
           TAG="${KEXT_VER}"
           TITLE="macOS-RTL-WIFI ${KEXT_VER} (app ${APP_VER})"
           cat > "${RUNNER_TEMP}/release-notes.md" <<EOF
@@ -216,6 +222,9 @@ jobs:
             - Wireless USB macOS-RTL-WIFI.pkg - recommended full installer
               (OpenCore + Clover delivery to the EFI partition, RTLWiFiBar
               and launch agent)
+            - Install_RealMac.command - installer for real Intel Macs booted
+              without OpenCore or Clover (kext to /Library/Extensions, app and
+              launch agent); it stops on an OpenCore or Clover machine
             - Support Donate.html - PayPal donation page
             - THIRD-PARTY-NOTICES.md, LICENSE-GPL-2.0.txt - license notices
 
@@ -239,15 +248,15 @@ jobs:
           installation guidance and limitations.
           EOF
           sed -i '' -e 's/^          //' "${RUNNER_TEMP}/release-notes.md"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${ASSETS[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$TAG" --title "$TITLE" \
-              --notes-file "${RUNNER_TEMP}/release-notes.md" --repo "$GITHUB_REPOSITORY"
-            echo "::notice::Release ${TAG} already existed; its assets were replaced."
-          else
-            gh release create "$TAG" "${ASSETS[@]}" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "$TITLE" \
-              --notes-file "${RUNNER_TEMP}/release-notes.md"
-          fi
+          # Keep only one release: delete every previous release and its tag
+          OLD="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 \
+            --json tagName --jq '.[].tagName')"
+          for T in $OLD; do
+            gh release delete "$T" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
+            echo "Deleted release $T"
+          done
+          gh release create "$TAG" "${ASSETS[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TITLE" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md"

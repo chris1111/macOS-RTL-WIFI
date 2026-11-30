@@ -1,211 +1,156 @@
 #!/bin/bash
-# Create_Build.tool — build macOS-RTL-WIFI: kext + installer package.
-# This tree's own command, written fresh.
-#
-#   ./Create_Build.tool           release build + Wireless USB installer
-#   ./Create_Build.tool debug     debug build + Wireless USB installer
-#   ./Create_Build.tool -v        show full compiler output
-#
-# Needs only Xcode on the machine — no downloads, no external SDK.
-# The packaging phase after the kext build uses pkgbuild/pkgutil,
-# which ship with macOS.
+# Create_Build.tool - build macOS-RTL-WIFI.kext, the RTLWiFiBar menu bar app and the
+# Wireless USB macOS-RTL-WIFI.pkg installer (OpenCore + Clover).
+#   ./Create_Build.tool           release build
+#   ./Create_Build.tool debug     debug build of the kext
+#   ./Create_Build.tool -v        show the full compiler output
+# Needs only Xcode: no downloads, no external SDK. Packaging uses pkgbuild/pkgutil (part of macOS).
 set -euo pipefail
-PARENTDIR=$(dirname "$0")
-cd "$PARENTDIR"
+cd "$(dirname "$0")"
 
-APP_NAME="RTLWiFiBar"
-SRC_DIR="./App/RTLWiFiBar"
-BUILD_DIR="./Build/App"
-BUNDLE="$BUILD_DIR/$APP_NAME.app"
-
-P=macOS-RTL-WIFI.xcodeproj
 T=macOS-RTL-WIFI
+APP_NAME=RTLWiFiBar
+PKG_NAME="Wireless USB macOS-RTL-WIFI.pkg"
 C=Release
 VERBOSE=0
 for a in "$@"; do
   case "$a" in
-    debug)    C=Debug ;;
+    debug)        C=Debug ;;
     -v|--verbose) VERBOSE=1 ;;
   esac
 done
-# SYMROOT is the build ROOT: xcodebuild appends $(CONFIGURATION) itself
-# (TARGET_BUILD_DIR = $(SYMROOT)/$(CONFIGURATION)), so SYMROOT=Build puts the
-# kext exactly at Build/Release/macOS-RTL-WIFI.kext.
+# SYMROOT is the build root: xcodebuild appends the configuration (Build/Release, Build/Debug)
 S=Build
-B=Build/$C
+R="$S/Release"
 
-echo "[1/3] xcodebuild $C"
-rm -rf "$S"
-mkdir -p "$S"
+# One private work folder per run, always removed - also when a step fails
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/macOS-RTL-WIFI-build.XXXXXX")
+cleanup() { rm -rf "$WORK" ./PKG/efifolderclover ./PKG/efifolderoc; }
+trap cleanup EXIT
+
+# ---------------------------------------------------------------- version
+VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Driver/Info.plist)
+[ -n "$VER" ] || { echo "error: no CFBundleShortVersionString in Driver/Info.plist"; exit 1; }
+# The pages follow the kext: every "Release x.y.z" becomes "Release $VER"
+for F in README.md index.html "Support Donate.html"; do
+  [ -f "$F" ] || continue
+  if ! grep -qE "Release [0-9]+(\.[0-9]+)+" "$F"; then
+    echo "warning: no \"Release x.y.z\" found in $F"
+  elif ! grep -q "Release $VER" "$F"; then
+    sed -i '' -E "s/Release [0-9]+(\.[0-9]+)+/Release $VER/g" "$F"
+  fi
+done
+echo "macOS-RTL-WIFI $VER"
+
+# Finder metadata must not end up in the kext, the app or the package
+find . -name ".DS_Store" -type f -delete 2>/dev/null || true
+rm -rf "$S"; mkdir -p "$S"
+
+# ---------------------------------------------------------------- kext
+XCB=(xcodebuild -project "$T.xcodeproj" -target "$T" -configuration "$C" build
+     SYMROOT="$S" OBJROOT="$S/obj")
 if [ "$VERBOSE" = 1 ]; then
-  xcodebuild -project "$P" -target "$T" -configuration "$C" build SYMROOT="$S" OBJROOT="$S/obj"
+  "${XCB[@]}"
 else
-  R=$(xcodebuild -project "$P" -target "$T" -configuration "$C" build SYMROOT="$S" OBJROOT="$S/obj" 2>&1) || {
-    printf '%s\n' "$R" | grep -E 'error:' || printf '%s\n' "$R" | tail -15
+  OUT=$("${XCB[@]}" 2>&1) || {
+    printf '%s\n' "$OUT" | grep -E 'error:' || printf '%s\n' "$OUT" | tail -15
     exit 1
   }
 fi
+K="$S/$C/$T.kext"
+[ -s "$K/Contents/MacOS/$T" ] || { echo "error: no kext produced"; exit 1; }
+# a debug kext is packaged the same way: put it next to the app and the pkg
+if [ "$C" != Release ]; then
+  mkdir -p "$R"
+  cp -R "$K" "$R/"
+fi
+echo "Kext OK ($C)"
 
-K="$B/$T.kext"
-echo "[2/3] $K"
-[ -d "$K" ] || K="$(find Build -type d -name "$T.kext" 2>/dev/null | head -n 1 || true)"
-[ -n "$K" ] && [ -d "$K" ] || { echo "no kext produced"; exit 1; }
-[ -s "$K/Contents/MacOS/$T" ] || { echo "no binary in kext Contents/MacOS"; exit 1; }
-echo "ok"
-
-# [3/3] Build the menu bar app and zip it for the statusbarapp payload.
-# The app build is inline here (Build_App.tool is retired); the SDK is
-# resolved below and the build fails loudly if the app cannot be produced -
-# the package must never ship a stale app zip.
-echo "[3/3] RTLWiFiBar.app"
-# ---------------------------------------------------------------- SDK resolve
+# ---------------------------------------------------------------- app
+SRC_DIR="./App/$APP_NAME"
 SDK="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
-if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-  SDK=""
-  for CAND in \
-    "$(xcodebuild -sdk macosx -version Path 2>/dev/null || true)" \
-    /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk \
-    /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX*.sdk \
-    /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk \
-    /Library/Developer/CommandLineTools/SDKs/MacOSX*.sdk; do
-    [ -n "$CAND" ] && [ -d "$CAND" ] && { SDK="$CAND"; break; }
-  done
-fi
-if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
-  echo "error: no macOS SDK found (install Xcode or the command-line tools)" >&2
-  exit 1
-fi
-echo "[app] SDK: $SDK"
-
+[ -n "$SDK" ] && [ -d "$SDK" ] || { echo "error: no macOS SDK found (install Xcode or the command-line tools)" >&2; exit 1; }
 CLANG="$(xcrun -f clang 2>/dev/null || command -v clang)"
-echo "[app] clang: $CLANG"
-
-# ---------------------------------------------------------------- flags
-ARCHS="-arch x86_64 -arch arm64"   # universal; Intel is the primary target
-MIN="-mmacosx-version-min=11.0"
-FLAGS=(-fobjc-arc -fno-modules -Wall -Wno-deprecated-declarations
-       $ARCHS $MIN -isysroot "$SDK" -I"$SRC_DIR")
-FRAMEWORKS="-framework Cocoa -framework IOKit -framework Security"
-
-SOURCES=(main.m AppDelegate.m DriverClient.m ProfileStore.m RTWLog.m SignalIcon.m RTWCrashReporter.m)
-
-# ---------------------------------------------------------------- compile
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+BUNDLE="$R/$APP_NAME.app"
+APPOBJ="$S/appobj"
+mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources" "$APPOBJ"
+COMMON=(-fobjc-arc -fno-modules -Wall -Wno-deprecated-declarations
+        -arch x86_64 -arch arm64 -mmacosx-version-min=11.0 -isysroot "$SDK" -I "$SRC_DIR")
 OBJS=()
-for SRC in "${SOURCES[@]}"; do
-  OBJ="$BUILD_DIR/${SRC%.m}.o"
-  echo "[app] compile $SRC"
-  "$CLANG" "${FLAGS[@]}" -c "$SRC_DIR/$SRC" -o "$OBJ"
+for SRC in main.m AppDelegate.m DriverClient.m ProfileStore.m RTWLog.m SignalIcon.m RTWCrashReporter.m; do
+  OBJ="$APPOBJ/${SRC%.m}.o"
+  "$CLANG" "${COMMON[@]}" -c "$SRC_DIR/$SRC" -o "$OBJ"
   OBJS+=("$OBJ")
 done
-
-# ---------------------------------------------------------------- link
-echo "[app] link $APP_NAME"
-"$CLANG" "${FLAGS[@]}" $FRAMEWORKS -o "$BUNDLE/Contents/MacOS/$APP_NAME" "${OBJS[@]}"
-
-# ---------------------------------------------------------------- bundle
+"$CLANG" "${COMMON[@]}" -framework Cocoa -framework IOKit -framework Security \
+  -o "$BUNDLE/Contents/MacOS/$APP_NAME" "${OBJS[@]}"
 cp -f "$SRC_DIR/Info.plist" "$BUNDLE/Contents/Info.plist"
 cp -f "$SRC_DIR/$APP_NAME.icns" "$BUNDLE/Contents/Resources/$APP_NAME.icns"
-# v8.8.0: UI translations (one <lang>.lproj/Localizable.strings per language).
 for LPROJ in "$SRC_DIR"/*.lproj; do
   [ -d "$LPROJ" ] && cp -R "$LPROJ" "$BUNDLE/Contents/Resources/"
 done
-# v8.7.8: enable-boot.sh no longer ships inside the app - "Enable Driver at
-# Boot" and its osascript setup were removed; the PKG installer owns boot
-# loading.
-
-# Ad-hoc sign so Gatekeeper/amfid accept the binary locally. Optional:
-# unsigned binaries also load, but signing costs nothing here.
 codesign --force --sign - "$BUNDLE" 2>/dev/null || echo "[app] codesign unavailable - skipped"
+[ -s "$BUNDLE/Contents/MacOS/$APP_NAME" ] || { echo "error: no app produced"; exit 1; }
+echo "$APP_NAME OK"
 
-echo "[app] built: $BUNDLE"
-ls -la "$BUNDLE/Contents/MacOS/$APP_NAME"
-
-mkdir -p ./PKG/statusbarapp
-rm -f ./PKG/statusbarapp/RTLWiFiBar.zip
-( cd ./Build/App && ditto -c -k --keepParent RTLWiFiBar.app ./../../PKG/statusbarapp/RTLWiFiBar.zip ) 2>/dev/null \
-  || ( cd ./Build/App && zip -r -q -y ../../PKG/statusbarapp/RTLWiFiBar.zip RTLWiFiBar.app )
-[ -s ./PKG/statusbarapp/RTLWiFiBar.zip ] || { echo "error: RTLWiFiBar.zip was not produced"; exit 1; }
-echo "RTLWiFiBar.zip ready ($(du -h ./PKG/statusbarapp/RTLWiFiBar.zip | cut -f1))"
-
+# ---------------------------------------------------------------- package
 echo "Create Package"
-echo "= = = = = = = = = = = = = = = = = = = = = = = = =  "
-echo "Wireless USB macOS-RTL-WIFI "
-echo "= = = = = = = = = = = = = = = = = = = = = = = = =  "
-sleep 1
-# Remove old build
-rm -rf ./InstallerWIFI
-rm -rf /Private/tmp/Package-DIR
-rm -rf ./*.pkg
-rm -rf ./PKG/efifolderclover
-rm -rf ./PKG/efifolderoc
-sleep 1
-# Create necessary folder
-mkdir -p ./InstallerWIFI
-mkdir -p ./InstallerWIFI/BUILD-PACKAGE
-mkdir -p /Private/tmp/Package-DIR
-mkdir -p ./PKG/uninstall
-mkdir -p ./PKG/statusbarapp
-mkdir -p ./PKG/efifolderclover/EFI/CLOVER/kexts/Other
-mkdir -p ./PKG/efifolderoc/EFI/OC/Kexts
-sleep 1
-# Copy kext to bootloader
-cp -Rp ./Build/Release/macOS-RTL-WIFI.kext ./PKG/efifolderclover/EFI/CLOVER/kexts/Other
-cp -Rp ./Build/Release/macOS-RTL-WIFI.kext ./PKG/efifolderoc/EFI/OC/Kexts
-sleep 1
-# Create the Packages with pkgbuild
-pkgbuild --root ./PKG/statusbarapp --scripts ./PKG/Script/"script statusbarapp" --identifier com.109Driver.WirelessUSBmacOS-RTL-WIFI.statusbarapp.pkg --version 1 --install-location /Private/tmp/ ./InstallerWIFI/BUILD-PACKAGE/statusbarapp.pkg
-pkgbuild --root ./PKG/agents --identifier com.109Driver.WirelessUSBmacOS-RTL-WIFI.Agents.pkg --version 1 --install-location /Library/LaunchAgents ./InstallerWIFI/BUILD-PACKAGE/agents.pkg
-pkgbuild --root ./PKG/efifolderoc --scripts ./PKG/Script/"script oc" --identifier com.109Driver.WirelessUSBmacOS-RTL-WIFI.EFIFOLDEROC.pkg --version 1 --install-location /Private/tmp ./InstallerWIFI/BUILD-PACKAGE/efifolderoc.pkg
-pkgbuild --root ./PKG/efifolderclover --scripts ./PKG/Script/"script clover" --identifier com.109Driver.WirelessUSBmacOS-RTL-WIFI.EFIFOLDERCLOVER.pkg --version 1 --install-location /Private/tmp ./InstallerWIFI/BUILD-PACKAGE/efifolderclover.pkg
-pkgbuild --root ./PKG/uninstall --scripts ./PKG/Script/"script uninstall" --identifier com.109Driver.WirelessUSBmacOS-RTL-WIFI.uninstall.pkg --version 1 --install-location / ./InstallerWIFI/BUILD-PACKAGE/uninstall.pkg
-sleep 2
-# Expend the Packages with pkgutil
-pkgutil --expand ./InstallerWIFI/BUILD-PACKAGE/statusbarapp.pkg /tmp/Package-DIR/statusbarapp.pkg
-pkgutil --expand ./InstallerWIFI/BUILD-PACKAGE/agents.pkg /tmp/Package-DIR/agents.pkg
-pkgutil --expand ./InstallerWIFI/BUILD-PACKAGE/efifolderoc.pkg /tmp/Package-DIR/efifolderoc.pkg
-pkgutil --expand ./InstallerWIFI/BUILD-PACKAGE/efifolderclover.pkg /tmp/Package-DIR/efifolderclover.pkg
-pkgutil --expand ./InstallerWIFI/BUILD-PACKAGE/uninstall.pkg /tmp/Package-DIR/uninstall.pkg
-echo "
-= = = = = = = = = = = = = = = = = = = = = = = = =
-Create the final Packages with Productbuild "
-sleep 2
-# Copy resources and distribution
-cp -r ./PKG/Resources/Distribution /tmp/Package-DIR
-cp -r ./PKG/Resources/Resources /tmp/Package-DIR
-sleep 1
-# Flatten the Packages with pkgutil
-pkgutil --flatten /Private/tmp/Package-DIR ./Build/Release/"Wireless USB macOS-RTL-WIFI.pkg"
-sleep 1
-# Copy the PayPal donation page next to the package
-mkdir -p ./Build/Release
-if [ -d "./Build/App/RTLWiFiBar.app" ]; then
-  rm -rf ./Build/Release/RTLWiFiBar.app
-  cp -Rp "./Build/App/RTLWiFiBar.app" ./Build/Release/
-  echo "RTLWiFiBar copied to ./Build/Release"
+mkdir -p ./PKG/statusbarapp ./PKG/uninstall
+ZIP=./PKG/statusbarapp/$APP_NAME.zip
+rm -f "$ZIP"
+( cd "$R" && ditto -c -k --keepParent "$APP_NAME.app" "../../$ZIP" ) 2>/dev/null \
+  || ( cd "$R" && zip -r -q -y "../../$ZIP" "$APP_NAME.app" )
+[ -s "$ZIP" ] || { echo "error: $APP_NAME.zip was not produced"; exit 1; }
+echo "$APP_NAME.zip ready ($(du -h "$ZIP" | cut -f1))"
+
+# Kext for the two bootloaders
+rm -rf ./PKG/efifolderclover ./PKG/efifolderoc
+mkdir -p ./PKG/efifolderclover/EFI/CLOVER/kexts/Other ./PKG/efifolderoc/EFI/OC/Kexts
+cp -Rp "$R/$T.kext" ./PKG/efifolderclover/EFI/CLOVER/kexts/Other/
+cp -Rp "$R/$T.kext" ./PKG/efifolderoc/EFI/OC/Kexts/
+
+# Component packages - versioned with the release
+COMP="$WORK/components"
+mkdir -p "$COMP"
+ID=com.109Driver.WirelessUSBmacOS-RTL-WIFI
+pkgbuild --quiet --root ./PKG/statusbarapp    --scripts "./PKG/script/script statusbarapp" --identifier $ID.statusbarapp.pkg    --version "$VER" --install-location /Private/tmp/         "$COMP/statusbarapp.pkg"
+pkgbuild --quiet --root ./PKG/agents                                                       --identifier $ID.Agents.pkg          --version "$VER" --install-location /Library/LaunchAgents "$COMP/agents.pkg"
+pkgbuild --quiet --root ./PKG/efifolderoc     --scripts "./PKG/script/script oc"           --identifier $ID.EFIFOLDEROC.pkg     --version "$VER" --install-location /Private/tmp          "$COMP/efifolderoc.pkg"
+pkgbuild --quiet --root ./PKG/efifolderclover --scripts "./PKG/script/script clover"       --identifier $ID.EFIFOLDERCLOVER.pkg --version "$VER" --install-location /Private/tmp          "$COMP/efifolderclover.pkg"
+pkgbuild --quiet --root ./PKG/uninstall       --scripts "./PKG/script/script uninstall"    --identifier $ID.uninstall.pkg       --version "$VER" --install-location /                     "$COMP/uninstall.pkg"
+
+# Final product package: expand the components next to the Distribution and the resources,
+# then flatten (productbuild cannot write the .rtfd resources)
+PD="$WORK/Package-DIR"
+mkdir -p "$PD"
+for P in statusbarapp agents efifolderoc efifolderclover uninstall; do
+  pkgutil --expand "$COMP/$P.pkg" "$PD/$P.pkg"
+done
+sed "/<pkg-ref /s/version=\"1\.0\"/version=\"$VER\"/" ./PKG/Resources/Distribution > "$PD/Distribution"
+cp -R ./PKG/Resources/Resources "$PD/"
+pkgutil --flatten "$PD" "$R/$PKG_NAME"
+[ -s "$R/$PKG_NAME" ] || { echo "error: $PKG_NAME was not produced"; exit 1; }
+
+# Real Mac installer (Intel Macs without OpenCore or Clover), next to the kext and the app
+if [ -f ./tools/Install_RealMac.command ]; then
+  cp -f ./tools/Install_RealMac.command "$R/"
+  chmod 755 "$R/Install_RealMac.command"
 fi
-if [ -f "./Support Donate.html" ]; then
-  cp -f "./Support Donate.html" ./Build/Release/
-  echo "Support Donate.html copied to ./Build/Release"
-fi
+
+# ---------------------------------------------------------------- pages and notices
+[ -f "Support Donate.html" ] && cp -f "Support Donate.html" "$R/"
 # License notices that must accompany the distribution
 for f in THIRD-PARTY-NOTICES.md LICENSE-GPL-2.0.txt; do
-  [ -f "./$f" ] && cp -f "./$f" ./Build/Release/
+  [ -f "./$f" ] && cp -f "./$f" "$R/"
 done
-# Set the PayPal custom icon on the donation page (osxutils seticon)
-if [ -f "./Build/Release/Support Donate.html" ] && [ -x "./PKG/script/SETICON/seticon" ] && [ -f "./PKG/script/SETICON/Paypal.icns" ]; then
-  ./PKG/script/SETICON/seticon -d ./PKG/script/SETICON/Paypal.icns ./Build/Release/"Support Donate.html"
-  echo "PayPal custom icon set on ./Build/Release/Support Donate.html"
+# PayPal icon on the donation page (osxutils seticon, x86_64)
+if [ -f "$R/Support Donate.html" ] && [ -x ./PKG/script/SETICON/seticon ] && [ -f ./PKG/script/SETICON/Paypal.icns ]; then
+  ./PKG/script/SETICON/seticon -d ./PKG/script/SETICON/Paypal.icns "$R/Support Donate.html" \
+    || echo "seticon skipped (x86_64 tool: needs an Intel Mac or Rosetta)"
 fi
-echo "= = = = = = = = = = = = = = = = = = = = = = = = =  "
-echo "Wireless USB macOS-RTL-WIFI.pkg
-Completed Done!   "
-echo "= = = = = = = = = = = = = = = = = = = = = = = = =  "
-# Remove old build
-rm -rf ./InstallerWIFI
-rm -rf ./PKG/efifolderclover
-rm -rf ./PKG/efifolderoc
-# Open release (guarded: headless CI runners have no GUI session)
-open ./Build/Release 2>/dev/null || true
 
+echo "= = = = = = = = = = = = = = = = = = = = = = = = ="
+echo "$PKG_NAME $VER OK - Completed Done!"
+echo "= = = = = = = = = = = = = = = = = = = = = = = = ="
+# Open release (guarded: headless CI runners have no GUI session)
+open "$R" 2>/dev/null || true
