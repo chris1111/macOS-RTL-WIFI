@@ -1411,6 +1411,29 @@ static BOOL rtlPrintableSsidEqual(NSString *a, NSString *b) {
     statusItem.tag = kTagStatusLine;
     statusItem.enabled = NO;
     [menu addItem:statusItem];
+    if (status && status.driverReachable && status.linked && !self.userDisconnected) {
+        /* "Signal: N %" + a row of ten green squares (same look as
+         * MTUSBWiFiBar). rssiPercent already runs 0...100. */
+        int pct = (int)MAX(0, MIN(100, status.rssiPercent));
+        int lit = (pct + 9) / 10;
+        NSMenuItem *sigItem = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:NSLocalizedString(@"Signal: %d %%", nil), pct]
+                                                         action:nil keyEquivalent:@""];
+        sigItem.enabled = NO;
+        [menu addItem:sigItem];
+        NSMutableAttributedString *bar = [[NSMutableAttributedString alloc] init];
+        NSDictionary *on = @{NSForegroundColorAttributeName: [NSColor systemGreenColor],
+                             NSFontAttributeName: [NSFont systemFontOfSize:13]};
+        NSDictionary *off = @{NSForegroundColorAttributeName: [NSColor tertiaryLabelColor],
+                              NSFontAttributeName: [NSFont systemFontOfSize:13]};
+        for (int i = 0; i < 10; i++) {
+            [bar appendAttributedString:[[NSAttributedString alloc] initWithString:(i < 9 ? @"\u25A0 " : @"\u25A0")
+                                                                        attributes:(i < lit ? on : off)]];
+        }
+        NSMenuItem *barItem = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+        barItem.attributedTitle = bar;
+        barItem.enabled = NO;
+        [menu addItem:barItem];
+    }
     if (!status || !status.driverReachable) {
         NSMenuItem *detailItem = [[NSMenuItem alloc] initWithTitle:[self statusDetailLine:status]
                                                             action:nil keyEquivalent:@""];
