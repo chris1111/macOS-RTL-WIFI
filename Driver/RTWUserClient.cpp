@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef AIRPORT_WCL
 #include "RTWUserClient.hpp"
 #include "RTWUSBController.hpp"
 #include "RtWlanUCompat.h"
@@ -112,3 +113,4 @@ IOReturn RTWUserClient::externalMethod(uint32_t selector,
     arguments->structureOutputSize = static_cast<uint32_t>(outputLength);
     return result;
 }
+#endif

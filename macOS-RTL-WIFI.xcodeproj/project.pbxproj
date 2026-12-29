@@ -149,6 +149,9 @@
                 0B439313081172E8BA3D00FC /* _mbuf.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4D449284A070934B480B7E19; };
                 DBDCB910540FE3E710E7F211 /* _task.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A7149973FE93B66A971558BE; };
                 3B4F3AF96D1418342CD3C1A4 /* rtwn.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 04A5382B88DAD92C9FBA555B; };
+                A2E8F00D2026C0DE0A0B2F01 /* RTWUSBWrapper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2E8F00D2026C0DE0A0B2F02; };
+                A2E8F00D2026C0DE0A0B2F03 /* RTWAirPortEthernetInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2E8F00D2026C0DE0A0B2F04; };
+                A2E8F00D2026C0DE0A0B2F05 /* RTWAirPortSkywalkInterface.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2E8F00D2026C0DE0A0B2F06; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -432,6 +435,11 @@
                 A1E8F00D2026C0DE0A0B1F04 /* Frame.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "Core/Frame.cpp"; sourceTree = SOURCE_ROOT; };
                 A1E8F00D2026C0DE0A0B1F06 /* LinkState.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "Core/LinkState.cpp"; sourceTree = SOURCE_ROOT; };
                 A1E8F00D2026C0DE0A0B1F08 /* USBIDs.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "Core/USBIDs.cpp"; sourceTree = SOURCE_ROOT; };
+                A2E8F00D2026C0DE0A0B2F02 /* RTWUSBWrapper.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "Driver/AirPort/RTWUSBWrapper.cpp"; sourceTree = SOURCE_ROOT; };
+                A2E8F00D2026C0DE0A0B2F04 /* RTWAirPortEthernetInterface.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "Driver/AirPort/RTWAirPortEthernetInterface.cpp"; sourceTree = SOURCE_ROOT; };
+                A2E8F00D2026C0DE0A0B2F06 /* RTWAirPortSkywalkInterface.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "Driver/AirPort/RTWAirPortSkywalkInterface.cpp"; sourceTree = SOURCE_ROOT; };
+                A2E8F00D2026C0DE0A0B2F08 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Driver/AirPort/Info.plist"; sourceTree = SOURCE_ROOT; };
+                A2E8F00D2026C0DE0A0B2F09 /* macOS-RTL-WIFI-AirPort.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "macOS-RTL-WIFI-AirPort.kext"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -770,15 +778,17 @@
                 ); sourceTree = "<group>"; };
                 0DDF832AA8FA2053BFE02F7E /* Products */ = {isa = PBXGroup; children = (
                         812856A09EF8D3B273AAA83E,
+                        A2E8F00D2026C0DE0A0B2F09,
                 ); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
                 55086829FEC1051699891A7E = {isa=PBXNativeTarget; buildConfigurationList=2397147A0A69D7DF5518C9DD; buildPhases=(0B91B4A43C1E39E408D7334A,5A5A18C1596F39266D846CFD,7E027AE1CBDD7CD548CCE7C2,); buildRules=(); dependencies=(); name=macOS-RTL-WIFI; productName=macOS-RTL-WIFI; productReference=812856A09EF8D3B273AAA83E; productType="com.apple.product-type.kernel-extension";};
+                A2E8F00D2026C0DE0A0B3001 = {isa=PBXNativeTarget; buildConfigurationList=A2E8F00D2026C0DE0A0B3005; buildPhases=(A2E8F00D2026C0DE0A0B3002,5A5A18C1596F39266D846CFD,7E027AE1CBDD7CD548CCE7C2,); buildRules=(); dependencies=(); name=macOS-RTL-WIFI-AirPort; productName=macOS-RTL-WIFI-AirPort; productReference=A2E8F00D2026C0DE0A0B2F09; productType="com.apple.product-type.kernel-extension";};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-                7FC4F43EF74677DE02963D24 = {isa=PBXProject; attributes={LastUpgradeCheck=2600;}; buildConfigurationList=39F59D0BD3088D9F4684BFAA; compatibilityVersion="Xcode 14.0"; developmentRegion=en; knownRegions=(en,Base); mainGroup=68FF5A982796F9E7B57AFD96; productRefGroup=0DDF832AA8FA2053BFE02F7E; projectDirPath=""; projectRoot=""; targets=(55086829FEC1051699891A7E,); };
+                7FC4F43EF74677DE02963D24 = {isa=PBXProject; attributes={LastUpgradeCheck=2600;}; buildConfigurationList=39F59D0BD3088D9F4684BFAA; compatibilityVersion="Xcode 14.0"; developmentRegion=en; knownRegions=(en,Base); mainGroup=68FF5A982796F9E7B57AFD96; productRefGroup=0DDF832AA8FA2053BFE02F7E; projectDirPath=""; projectRoot=""; targets=(55086829FEC1051699891A7E,A2E8F00D2026C0DE0A0B3001,); };
 /* End PBXProject section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -928,6 +938,152 @@
                         A1E8F00D2026C0DE0A0B1F07,
                 );
                 runOnlyForDeploymentPostprocessing=0; };
+                A2E8F00D2026C0DE0A0B3002 = {isa=PBXSourcesBuildPhase; buildActionMask=2147483647; files=(
+                        326E0CA692FD9ABC595DA4FF,
+                        5418FACD732ACDEA54AD2656,
+                        0CBD0347C64E480F80159FFB,
+                        D4C1961DB03A055CC936A173,
+                        321FE7B40F3E1FA1C0483D02,
+                        B7A13A140541556FDEC954B6,
+                        CFC3F149CAE284CE8EF25A0D,
+                        DA513D89E4300137ACDAEF58,
+                        1D22EEBB3978EE895213B70F,
+                        51A8019A8F4EE180DC4F0AC6,
+                        E8ADF94355CC5708A411AA89,
+                        2F24056AC0EE6E374B191A4E,
+                        67F6FC06E934DE7A37BE8906,
+                        77B261F2AE79B857AF334063,
+                        E72999F744748F0595D2AA5E,
+                        8101F0C7B55BCC70CF93E395,
+                        7F04BED672EF3DCC8C5AD182,
+                        B22F181E82436D4F9EA0550C,
+                        75B6A209699624D86848845F,
+                        ADCCB194D39D31CFCDAFA9DD,
+                        5C1CD5EA7767451A19CFD9D4,
+                        02A3F26FB292B2414BDF78A5,
+                        D2D3D3C33688B885879E6F24,
+                        4F6791EEFB0DDC03445E3DDD,
+                        1C398174D04E24EFD9A18DF5,
+                        AF1D38B79B664EFCC3D28042,
+                        D9EC44F7AF517769AD0FE237,
+                        99B40A539E8127843E7075D4,
+                        7C8799A2C287ED1520F0B1AA,
+                        47BCCE5EB1A21BD1CDF6F868,
+                        D6C0E406C31AC4D8844E7C2C,
+                        C89EBD10E9D8F545AB241251,
+                        ED1ACCB1EB3AD41E024CC9B0,
+                        D484B4512FE00E058F597C9C,
+                        A18E0582A2F20CB3B5644ED5,
+                        34E7688C7E1FB5C5B1D59F2E,
+                        A776DFF9B0B2B4DC710B8680,
+                        B9B8EF2363FDF88C7E3FE7B6,
+                        2755F54F875389909DCA9441,
+                        6DF77E957711B246C90A0F5E,
+                        647ADED4FD0F2907EAEF597C,
+                        DEEA0578BCE19A2491ACB76D,
+                        5F5293B0C7474DF6CDB5B2E8,
+                        718B704F995355A067770805,
+                        46328EA5F7531A94F96188FE,
+                        84DB3265C50C1BF7239A8FCC,
+                        D650D2DD3FEBF724D92229E7,
+                        D2ABB995EC3608D15D34913F,
+                        808C9173A8C476CC8F66AFBF,
+                        C427C8ACBE6681744D19623E,
+                        413EF758CBCB5E416741EE8D,
+                        5CDCCD43FFB899472F5D508B,
+                        F8278C32499DDFD75E9EBE33,
+                        C1CCC15F007B550278C2A49E,
+                        320EA5E73CF0536A4184DCAB,
+                        1DF0ADA5D0E19C13E480D4A7,
+                        F16862694932C697F9C17110,
+                        B5013AC709180FA8ECEED5A9,
+                        86A74749EB7170A19457A95D,
+                        321C71EFFEFF30B59235F5A9,
+                        E43FF65AC6595DA0A491727C,
+                        94924308381ED0BF657B43AE,
+                        8BACA514692C1C94E93FC8AF,
+                        C82091FE8406AB1E45E98696,
+                        02462CD1574E6462C781B613,
+                        F3A53E057876830ECAA7D7E3,
+                        7B219EDBB97B4590413DB226,
+                        FDF810177D2A6ABF9EA9D042,
+                        0A8C25BC72DD686CF22C771F,
+                        676457E21FC8E3DB963048E0,
+                        5715844FC09405FD3DE7BF9B,
+                        A1E85AE5B2A538ABA5634257,
+                        50C87A1BEA6935991B71B39A,
+                        B429600E398EAD22FDF49EE2,
+                        0E0F9D3D1F0095EF856E80E5,
+                        42E2CBE76DB0C3D6318EBF2D,
+                        8851B44F1898D96F04B771BD,
+                        63D18AF8E532DA12F87B7FC5,
+                        30A8BD171262972EC994BE84,
+                        B09809FEEA5FFA9F3910C1C0,
+                        503A83D17FF6FDE09DB62F51,
+                        B031019248BA209B4583C732,
+                        220DE024622720F81044AA8B,
+                        29E57FC7598E003CBE781EFD,
+                        BE0D27F4E250B758C574FB7C,
+                        7A7F836B6BC2A27CEF386351,
+                        9DB5B9EBEC4C5EAE99865241,
+                        FB1091100F662B49D0057791,
+                        8A523A24D36B3F6A9AD5619E,
+                        C7446E6079F7C9511AAA1EB5,
+                        E30F2580CAAC9383C1B66C14,
+                        1F116FE5B03653B92F4C4CAE,
+                        570AD8023CDA8B7443BBE445,
+                        360F03141C42D55538881A46,
+                        6CD3F0551BBDFE5CDF8D939F,
+                        B79383EA775D34623CE15840,
+                        F2D465EE67D7786C83280CBE,
+                        E8129C61CEC2544336A6FAFB,
+                        D528783B850C07036FC23E12,
+                        6BB8CF568FE8C18B095AC6C1,
+                        D94CF51268D2C7A89D86A6AC,
+                        C03D441E17D3D70781A36ABB,
+                        1EB8C416BD4F2476385CD4FB,
+                        4A52E74BE042703B5F3061D2,
+                        EFB24D204CDA373A1CE9BF4F,
+                        B24174AC88DA731E7A85460A,
+                        8351DD84885922E7AA9420CE,
+                        B7295FA7A31555D2CD52D612,
+                        4C15D2E7B1B9F39D551B27B2,
+                        9C15E6C7EF471512B0FB7864,
+                        3AF434EAC2F716DBA2C996C0,
+                        A4EA77312B10B5577C3ACD2D,
+                        940FA9B16DD8BB9CA6805F50,
+                        A6D0F4AED7B19467D3E37D7C,
+                        BCACC9415ED66C4D01E4E53C,
+                        3BCAA46A3ACE44EB13E48619,
+                        F8ACF71C7F2982BB7EBCB742,
+                        12287914860724338FC4FF43,
+                        7916832421F6BA27CE494182,
+                        D5F25631C66402394F17CF80,
+                        4FC8336F0F9A0C3B5F37044E,
+                        4600FEE887DB1910F780E726,
+                        31C94F646A907B2CE12895CE,
+                        5B2EEEB2CB4F5571266AF06C,
+                        5D0A077DBC129DD84A3B2F9E,
+                        994B37948DD88012B926EF38,
+                        3ABA38A41D64FBD7A2473BED,
+                        EE99DB445848B5CFB1DDDBD5,
+                        0E1066EAFE841995525C0FF2,
+                        2EA17E4DCE94F89E026B9FAD,
+                        7CBE44AD8DD6C2592AFC0DD8,
+                        BFAE7A9109F4932A9262673C,
+                        BADF2D0052CA8735AC76BC05,
+                        0B439313081172E8BA3D00FC,
+                        DBDCB910540FE3E710E7F211,
+                        3B4F3AF96D1418342CD3C1A4,
+                        A1E8F00D2026C0DE0A0B1F01,
+                        A1E8F00D2026C0DE0A0B1F03,
+                        A1E8F00D2026C0DE0A0B1F05,
+                        A1E8F00D2026C0DE0A0B1F07,
+                        A2E8F00D2026C0DE0A0B2F01,
+                        A2E8F00D2026C0DE0A0B2F03,
+                        A2E8F00D2026C0DE0A0B2F05,
+                );
+                runOnlyForDeploymentPostprocessing=0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -940,11 +1096,14 @@
                 9EFFC44186240736845942AF={isa=XCBuildConfiguration;buildSettings={SDKROOT="macosx";ARCHS="x86_64";ONLY_ACTIVE_ARCH="NO";ALWAYS_SEARCH_USER_PATHS="NO";CLANG_CXX_LANGUAGE_STANDARD="gnu++14";GCC_C_LANGUAGE_STANDARD="c11";OTHER_CFLAGS=("$(inherited)","-mkernel","-fapple-kext");GCC_ENABLE_CPP_EXCEPTIONS="NO";GCC_ENABLE_CPP_RTTI="NO";CLANG_ENABLE_MODULES="NO";CODE_SIGNING_ALLOWED="NO";ENABLE_USER_SCRIPT_SANDBOXING="NO";MACOSX_DEPLOYMENT_TARGET="11.0";GCC_SYMBOLS_PRIVATE_EXTERN="YES";GCC_INLINES_ARE_PRIVATE_EXTERN="YES";KERNEL_EXTENSION_HEADER_SEARCH_PATHS="$(SDKROOT)/System/Library/Frameworks/Kernel.framework/Headers";KERNEL_FRAMEWORK_HEADERS="$(SDKROOT)/System/Library/Frameworks/Kernel.framework/Headers";GCC_PREPROCESSOR_DEFINITIONS=("$(inherited)","KERNEL=1","KERNEL_PRIVATE=1","DRIVER_PRIVATE=1","IEEE80211_STA_ONLY=1","__PRIVATE_SPI__=1");HEADER_SEARCH_PATHS=("$(PROJECT_DIR)/Stack/itl80211/openbsd","$(PROJECT_DIR)/Stack/itl80211/linux","$(PROJECT_DIR)/Stack/itl80211","$(PROJECT_DIR)/Headers","$(PROJECT_DIR)/Driver","$(PROJECT_DIR)/Core/rtl8814b/halmac","$(PROJECT_DIR)/Stack/rtwn","$(inherited)");OTHER_CPLUSPLUSFLAGS=("$(inherited)","-mkernel","-fapple-kext","-nostdinc++","-isystem","$(PROJECT_DIR)/libs/kstl","-fno-builtin","-Wno-deprecated-register","-Wno-c++17-extensions","-Wno-macro-redefined","-Wno-format","-Werror=return-type");GCC_OPTIMIZATION_LEVEL="s";};name=Release;};
                 D1DB057A4203AEED63FCA1EF={isa=XCBuildConfiguration;buildSettings={PRODUCT_NAME=macOS-RTL-WIFI;PRODUCT_BUNDLE_IDENTIFIER=com.rtlwifi.macos.driver;MODULE_NAME=com.rtlwifi.macos.driver;MODULE_VERSION="1.0.0";KERNEL_EXTENSION=YES;STRIP_STYLE="non-global";SEPARATE_STRIP=YES;INFOPLIST_FILE=Driver/Info.plist;GENERATE_INFOPLIST_FILE=NO;WRAPPER_EXTENSION=kext;SKIP_INSTALL=YES;CODE_SIGNING_ALLOWED=NO;};name=Debug;};
                 A10976025B5481CD7CFDEFB5={isa=XCBuildConfiguration;buildSettings={PRODUCT_NAME=macOS-RTL-WIFI;PRODUCT_BUNDLE_IDENTIFIER=com.rtlwifi.macos.driver;MODULE_NAME=com.rtlwifi.macos.driver;MODULE_VERSION="1.0.0";KERNEL_EXTENSION=YES;STRIP_STYLE="non-global";SEPARATE_STRIP=YES;INFOPLIST_FILE=Driver/Info.plist;GENERATE_INFOPLIST_FILE=NO;WRAPPER_EXTENSION=kext;SKIP_INSTALL=YES;CODE_SIGNING_ALLOWED=NO;};name=Release;};
+                A2E8F00D2026C0DE0A0B3003={isa=XCBuildConfiguration;buildSettings={PRODUCT_NAME="macOS-RTL-WIFI-AirPort";PRODUCT_BUNDLE_IDENTIFIER=com.rtlwifi.macos.driver;MODULE_NAME=com.rtlwifi.macos.driver;MODULE_VERSION="1.0.0";KERNEL_EXTENSION=YES;STRIP_STYLE="non-global";SEPARATE_STRIP=YES;INFOPLIST_FILE=Driver/AirPort/Info.plist;GENERATE_INFOPLIST_FILE=NO;WRAPPER_EXTENSION=kext;SKIP_INSTALL=YES;CODE_SIGNING_ALLOWED=NO;GCC_PREPROCESSOR_DEFINITIONS=("$(inherited)","KERNEL=1","KERNEL_PRIVATE=1","DRIVER_PRIVATE=1","IEEE80211_STA_ONLY=1","__PRIVATE_SPI__=1","IO80211FAMILY_V2=1","AIRPORT=1","AIRPORT_WCL=1","__IO80211_TARGET=__MAC_26_0");HEADER_SEARCH_PATHS=("$(PROJECT_DIR)/Stack/itl80211/openbsd","$(PROJECT_DIR)/Stack/itl80211/linux","$(PROJECT_DIR)/Stack/itl80211","$(PROJECT_DIR)/Headers","$(PROJECT_DIR)/Headers/Airport","$(PROJECT_DIR)/Headers/Airport/macOS26","$(PROJECT_DIR)/Driver","$(PROJECT_DIR)/Core/rtl8814b/halmac","$(PROJECT_DIR)/Stack/rtwn","$(inherited)");OTHER_CPLUSPLUSFLAGS=("$(inherited)","-mkernel","-fapple-kext","-nostdinc++","-isystem","$(PROJECT_DIR)/libs/kstl","-fno-builtin","-Wno-deprecated-register","-Wno-c++17-extensions","-Wno-macro-redefined","-Wno-format","-Werror=return-type","-Wno-deprecated-declarations");};name=Debug;};
+                A2E8F00D2026C0DE0A0B3004={isa=XCBuildConfiguration;buildSettings={PRODUCT_NAME="macOS-RTL-WIFI-AirPort";PRODUCT_BUNDLE_IDENTIFIER=com.rtlwifi.macos.driver;MODULE_NAME=com.rtlwifi.macos.driver;MODULE_VERSION="1.0.0";KERNEL_EXTENSION=YES;STRIP_STYLE="non-global";SEPARATE_STRIP=YES;INFOPLIST_FILE=Driver/AirPort/Info.plist;GENERATE_INFOPLIST_FILE=NO;WRAPPER_EXTENSION=kext;SKIP_INSTALL=YES;CODE_SIGNING_ALLOWED=NO;GCC_PREPROCESSOR_DEFINITIONS=("$(inherited)","KERNEL=1","KERNEL_PRIVATE=1","DRIVER_PRIVATE=1","IEEE80211_STA_ONLY=1","__PRIVATE_SPI__=1","IO80211FAMILY_V2=1","AIRPORT=1","AIRPORT_WCL=1","__IO80211_TARGET=__MAC_26_0");HEADER_SEARCH_PATHS=("$(PROJECT_DIR)/Stack/itl80211/openbsd","$(PROJECT_DIR)/Stack/itl80211/linux","$(PROJECT_DIR)/Stack/itl80211","$(PROJECT_DIR)/Headers","$(PROJECT_DIR)/Headers/Airport","$(PROJECT_DIR)/Headers/Airport/macOS26","$(PROJECT_DIR)/Driver","$(PROJECT_DIR)/Core/rtl8814b/halmac","$(PROJECT_DIR)/Stack/rtwn","$(inherited)");OTHER_CPLUSPLUSFLAGS=("$(inherited)","-mkernel","-fapple-kext","-nostdinc++","-isystem","$(PROJECT_DIR)/libs/kstl","-fno-builtin","-Wno-deprecated-register","-Wno-c++17-extensions","-Wno-macro-redefined","-Wno-format","-Werror=return-type","-Wno-deprecated-declarations");};name=Release;};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
                 39F59D0BD3088D9F4684BFAA={isa=XCConfigurationList;buildConfigurations=(E3706B610A27473909D1CFA8,9EFFC44186240736845942AF,);defaultConfigurationIsVisible=0;defaultConfigurationName=Release;};
                 2397147A0A69D7DF5518C9DD={isa=XCConfigurationList;buildConfigurations=(D1DB057A4203AEED63FCA1EF,A10976025B5481CD7CFDEFB5,);defaultConfigurationIsVisible=0;defaultConfigurationName=Release;};
+                A2E8F00D2026C0DE0A0B3005={isa=XCConfigurationList;buildConfigurations=(A2E8F00D2026C0DE0A0B3003,A2E8F00D2026C0DE0A0B3004,);defaultConfigurationIsVisible=0;defaultConfigurationName=Release;};
 /* End XCConfigurationList section */
         };
         rootObject = 7FC4F43EF74677DE02963D24;

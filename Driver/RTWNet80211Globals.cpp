@@ -99,6 +99,11 @@ void discardRuntime(RTWNet80211RuntimeOwner *owner)
 
 IOReturn RTWNet80211Acquire(IOWorkLoop **retainedLoop)
 {
+    return RTWNet80211AcquireWithLoop(nullptr, retainedLoop);
+}
+
+IOReturn RTWNet80211AcquireWithLoop(IOWorkLoop *externalLoop, IOWorkLoop **retainedLoop)
+{
     if (!retainedLoop)
         return kIOReturnBadArgument;
     *retainedLoop = nullptr;
@@ -130,7 +135,12 @@ IOReturn RTWNet80211Acquire(IOWorkLoop **retainedLoop)
         IOLockUnlock(lock);
         return kIOReturnNoMemory;
     }
-    owner->loop = IOWorkLoop::workLoop();
+    if (externalLoop) {
+        externalLoop->retain();
+        owner->loop = externalLoop;
+    } else {
+        owner->loop = IOWorkLoop::workLoop();
+    }
     owner->gate = IOCommandGate::commandGate(owner);
     owner->cleanupCall = thread_call_allocate(cleanupRuntime, owner);
     if (!owner->loop || !owner->gate || !owner->cleanupCall) {

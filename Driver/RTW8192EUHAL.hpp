@@ -9,6 +9,9 @@
  * working radio without completing its register/table operations.
  */
 int rtw92eu_power_on(struct rtwn_softc *);
+#ifdef AIRPORT_WCL
+int rtw88e_power_off(struct rtwn_softc *);
+#endif
 int rtw92eu_dma_init(struct rtwn_softc *, unsigned outputEndpoints);
 int rtw92eu_mac_init(struct rtwn_softc *);
 int rtw92eu_bb_init(struct rtwn_softc *);

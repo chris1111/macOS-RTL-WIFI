@@ -30,8 +30,13 @@
 #include "RTWHTDataPath.inc"
 #include "RTWFamilyDataPath.inc"
 
+#ifdef AIRPORT_WCL
+#define super IO80211Controller
+OSDefineMetaClassAndStructors(RTWUSBController, IO80211Controller)
+#else
 #define super IOEthernetController
 OSDefineMetaClassAndStructors(RTWUSBController, IOEthernetController)
+#endif
 static IOReturn fromErrno(int error) {
     switch (error) {
     case 0: return kIOReturnSuccess;
@@ -58,6 +63,7 @@ RTWUSBController *RTWUSBController::owner(void *p) { return static_cast<RTWUSBCo
 IOWorkLoop *RTWUSBController::getWorkLoop() const { return loop_ ? loop_ : super::getWorkLoop(); }
 IOOutputQueue *RTWUSBController::createOutputQueue() { return IOGatedOutputQueue::withTarget(this, loop_, 256); }
 
+#ifndef AIRPORT_WCL
 /* ---- IONetworkController vtable ABI bridge (R28-monterey-vtable) ----
  * Rationale lives next to the declarations in RTWUSBController.hpp: with the
  * SDK 26.x headers these six slots are what macOS 12 (Monterey) dispatches as
@@ -140,6 +146,7 @@ IOReturn RTWUSBController::setHardwareAssists(UInt32, UInt32) {
     /* Parent default: this driver takes no hardware-assist changes. */
     return kIOReturnUnsupported;
 }
+#endif
 
 UInt32 RTWUSBController::getFeatures() const { return 0; }
 IOReturn RTWUSBController::getPacketFilters(const OSSymbol *group,UInt32 *filters) const {
@@ -165,13 +172,37 @@ bool RTWUSBController::authorized() const {
         !sleeping_ && !dfsTXBlocked() && usbError_ == kIOReturnSuccess && !core_.core_error &&
         core_.sc_ic.ic_state == IEEE80211_S_RUN && core_.sc_ic.ic_bss &&
         (family_!=RTW_WIFI_RTL8814AU||(!acCore_.io_error&&acCore_.phy_initialized&&uses8814FirmwareRate()))&&
-        (!is8812Family()||uses8812FirmwareRate())&&(!is88Family()||uses88FirmwareRate())&&(family_!=RTW_WIFI_RTL8192DU||uses8192DUFirmwareRate())&&(!is8192FUFamily()||uses8192FUFirmwareRate())&&(!is8710BUFamily()||uses8710BUFirmwareRate())&&(!is8723Family()||uses8723FirmwareRate())&&core_.sc_ic.ic_bss->ni_port_valid;
+        (!is8812Family()||uses8812FirmwareRate())&&(!is88Family()||uses88FirmwareRate())&&(family_!=RTW_WIFI_RTL8192DU||uses8192DUFirmwareRate())&&(!is8192FUFamily()||uses8192FUFirmwareRate())&&(!is8710BUFamily()||uses8710BUFirmwareRate())&&(!is8723Family()||uses8723FirmwareRate())&&
+#ifdef AIRPORT_WCL
+        (!(core_.sc_ic.ic_flags & IEEE80211_F_RSNON) || core_.sc_ic.ic_bss->ni_port_valid);
+#else
+        core_.sc_ic.ic_bss->ni_port_valid;
+#endif
 }
 bool RTWUSBController::setLinkStatus(UInt32 state, const IONetworkMedium *medium, UInt64 speed, OSData *data) {
     if ((state & kIONetworkLinkActive) && !authorized()) {
         state = kIONetworkLinkValid; medium = nullptr; speed = 0;
     }
+#ifdef AIRPORT_WCL
+    if (state == currentStatus_) return true;
+#endif
     bool result=super::setLinkStatus(state, medium, speed, data);
+#ifdef AIRPORT_WCL
+    currentStatus_ = state;
+    if (airPortIf_) {
+        IOWorkLoop *lease = nullptr;
+        IOCommandGate *gate = copyGate(&lease);
+        if (state & kIONetworkLinkActive) {
+            if (gate) gate->runAction(setLinkStateWCLGated, (void *)(uintptr_t)kIO80211NetworkLinkUp);
+        } else if (!(state & kIONetworkLinkNoNetworkChange)) {
+            ifq_flush(&core_.sc_ic.ic_if.if_snd);
+            mq_purge(&core_.sc_ic.ic_mgtq);
+            if (gate) gate->runAction(setLinkStateWCLGated, (void *)(uintptr_t)kIO80211NetworkLinkDown);
+        }
+        if (gate) gate->release();
+        if (lease) lease->release();
+    }
+#endif
     if((state&kIONetworkLinkActive)&&authorized()){
         /* 1.0.6: the first live carrier of this attach proves the hardware
          * and the boot are good - the boot rescue is disarmed from here on,
@@ -214,6 +245,9 @@ void RTWUSBController::fault(IOReturn error, uint32_t site, uint32_t detail) {
     radioReady_ = false;
     if (attached_) core_.sc_ic.ic_if.if_link_state = LINK_STATE_DOWN;
     linkActivePosted_=false;
+#ifdef AIRPORT_WCL
+    currentStatus_ = kIONetworkLinkValid;
+#endif
     super::setLinkStatus(kIONetworkLinkValid);
 }
 int RTWUSBController::vendorRequest(bool input, uint16_t address, uint8_t *bytes, size_t length) {
@@ -592,6 +626,9 @@ IOReturn RTWUSBController::initializePlatform() {
     core_.sc_ic.ic_newstate=stateTransition;core_.sc_ic.ic_max_rssi=100;
     core_.sc_ic.ic_ampdu_rx_start=family_==RTW_WIFI_RTL8192DU?ampdu8192DURXStart:ampduRXStart;core_.sc_ic.ic_ampdu_rx_stop=family_==RTW_WIFI_RTL8192DU?ampdu8192DURXStop:ampduRXStop;
     core_.sc_ic.ic_ampdu_tx_start=ampduTXStart;core_.sc_ic.ic_ampdu_tx_stop=ampduTXStop;
+#ifdef AIRPORT_WCL
+    core_.sc_ic.ic_event_handler=airPortEventHandler;
+#endif
     core_.sc_ic.ic_flags&=~IEEE80211_F_AUTO_JOIN;
     super::setLinkStatus(kIONetworkLinkValid);
     return kIOReturnSuccess;
@@ -1341,6 +1378,9 @@ int RTWUSBController::sendFrame(mbuf_t packet,ieee80211_node*node) {
          * txok=0 would falsely degrade the station's rate). */
         if(eapolProbe&&requestReport)++eapolReportPending_;
         ++txPipeFrames_[pipeIndex&3U];if(data)++txDataFrames_;else ++txMgmtFrames_;
+#ifdef AIRPORT_WCL
+        if(data)++ic.ic_wcl_tx_packets[ac&3U];
+#endif
         if(eapol){++txEapolSent_;lastEapolPipe_=pipeIndex;lastEapolQsel_=options.qsel;lastEapolRate_=options.rate;lastEapolLen_=length;lastEapolQos_=qos?1:0;}
         if(requestReport&&!dhcpTx&&!eapolProbe){++rateControl_.requests;++rateControl_.pendingReports;rateControl_.requestedSinceReset=true;}
         if(firmware||(acFirmware&&acRateConfig_.ht))++txHTPackets_;
@@ -1685,6 +1725,9 @@ void RTWUSBController::watchdogAction(OSObject*o,IOTimerEventSource*) {
         s->rxBcast_=0;s->rxUcast_=0;
     }
     s->refreshLinkEvent();
+#ifdef AIRPORT_WCL
+    s->publishDiagnostics();
+#endif
     ic.ic_if.if_watchdog(&ic.ic_if);
     if(rtwn_io_error(&s->core_))s->quiesce(false);else s->watchdogTimer_->setTimeoutMS(1000);
 }
@@ -1871,6 +1914,9 @@ bool RTWUSBController::dhcpStuck() const {
  * never turn into a rebuild loop; a healthy association never reaches the
  * trigger because its DHCP exchanges finish and the burst decays. */
 void RTWUSBController::autoHealStuckDhcp() {
+#ifdef AIRPORT_WCL
+    return;
+#endif
     const uint64_t now=nowMS();
     if(lastDhcpDiscoverMs_&&now-lastDhcpDiscoverMs_>120000){dhcpDiscovers_=0;return;}
     if(!dhcpStuck()||!linkActivePosted_||!authorized())return;
@@ -1896,6 +1942,9 @@ void RTWUSBController::autoHealStuckDhcp() {
  * rebuilds per 15 min with a 5 min cooldown; static-IP hosts never
  * spoke DHCP and are exempt via everSawDhcp_. */
 void RTWUSBController::autoHealSilentLease() {
+#ifdef AIRPORT_WCL
+    return;
+#endif
     const uint64_t now=nowMS();
     if(!authorized()||!linkActivePosted_||!everSawDhcp_||!episodeStartMs_)return;
     if(now-episodeStartMs_<45000)return;
@@ -1987,6 +2036,9 @@ void RTWUSBController::quiesce(bool erase) {
     cancelWpaRecovery();
     resetRateControl();
     if(auto*queue=getOutputQueue()){queue->stop();queue->flush();}
+#ifdef AIRPORT_WCL
+    currentStatus_ = kIONetworkLinkValid;
+#endif
     super::setLinkStatus(kIONetworkLinkValid);
     if(attached_){core_.sc_ic.ic_if.if_flags&=~IFF_UP;if(is8723Family())stop8723();else if(is8710BUFamily())stop8710BU();else if(is8192FUFamily())stop8192FU();else if(family_==RTW_WIFI_RTL8192DU)stop8192DU();else if(is88Family())stop88();else if(is8812Family())stop8812();else if(family_==RTW_WIFI_RTL8814AU)stop8814();else rtwn_stop(&core_.sc_ic.ic_if);ifq_flush(&core_.sc_ic.ic_if.if_snd);}
     else if(completionLock_)abortTransfers();
@@ -2570,9 +2622,17 @@ IOReturn RTWUSBController::handleControl(ControlCall*call) {
 }
 IOReturn RTWUSBController::gated(OSObject*object,void*operation,void*a,void*,void*) {
     auto*s=static_cast<RTWUSBController*>(object);
-    if(s->closing_&&(uintptr_t)operation!=Shutdown&&(uintptr_t)operation!=TeardownReady){
+    if(s->closing_&&(uintptr_t)operation!=Shutdown&&(uintptr_t)operation!=TeardownReady
+#ifdef AIRPORT_WCL
+       &&(uintptr_t)operation!=SystemShutdown&&(uintptr_t)operation!=SystemShutdownDrain
+#endif
+      ){
         if((uintptr_t)operation==Output){auto*call=static_cast<OutputCall*>(a);call->consumed=true;if(call->packet)mbuf_freem(call->packet);return kIOReturnOutputDropped;}
-        if((uintptr_t)operation==Disable||(uintptr_t)operation==Terminated)return kIOReturnSuccess;
+        if((uintptr_t)operation==Disable||(uintptr_t)operation==Terminated
+#ifdef AIRPORT_WCL
+           ||(uintptr_t)operation==Sleep
+#endif
+          )return kIOReturnSuccess;
         return kIOReturnNotReady;
     }
     switch((uintptr_t)operation){
@@ -2649,8 +2709,66 @@ IOReturn RTWUSBController::gated(OSObject*object,void*operation,void*a,void*,voi
         s->closing_=true;s->present_=false;
         s->fault(kIOReturnNoDevice,11,0);s->quiesce(true);
         return kIOReturnSuccess;
+#ifdef AIRPORT_WCL
+    case SystemShutdown:
+        s->closing_=true;
+        s->bootRescueArmed_=false;
+        s->power_state_=0;
+        s->joinRequested_=false;
+        s->core_.sc_ic.ic_wcl_mac_reconfig=false;
+        s->rxRecovery_.pending=s->rxRecovery_.cleared=s->rxRecovery_.refilling=false;
+        s->rxRecovery_.nextAttemptMS=0;
+        s->cancelWpaRecovery();
+        if(s->scanTimer_)s->scanTimer_->cancelTimeout();
+        if(s->calibTimer_)s->calibTimer_->cancelTimeout();
+        if(s->watchdogTimer_)s->watchdogTimer_->cancelTimeout();
+        if(s->rescueTimer_)s->rescueTimer_->cancelTimeout();
+        if(s->wclScanTimer_)s->wclScanTimer_->cancelTimeout();
+        if(s->completionEvent_)s->completionEvent_->disable();
+        s->stopping_=true;
+        s->radioReady_=false;
+        s->enabled_=false;
+        s->running_=false;
+        s->rateTransportFresh_=false;
+        s->linkActivePosted_=false;
+        s->currentStatus_=kIONetworkLinkValid;
+        if(auto*queue=s->getOutputQueue()){queue->stop();queue->flush();}
+        if(s->attached_){
+            s->core_.sc_ic.ic_if.if_flags&=~IFF_UP;
+            ifq_flush(&s->core_.sc_ic.ic_if.if_snd);
+        }
+        if(s->completionLock_){
+            IOInterruptState lock=IOSimpleLockLockDisableInterrupt(s->completionLock_);
+            rtw_transfer_stop(&s->ledger_);
+            IOSimpleLockUnlockEnableInterrupt(s->completionLock_,lock);
+        }
+        return kIOReturnSuccess;
+    case SystemShutdownDrain:
+        if(s->completionLock_)s->drainCompletions(false);
+        s->sleeping_=true;
+        s->present_=false;
+        if(s->completionLock_)s->freeTransfers();
+        return kIOReturnSuccess;
+    case Sleep:
+        s->bootRescueArmed_=false;
+        s->core_.sc_ic.ic_wcl_mac_reconfig=false;
+        if(s->rescueTimer_)s->rescueTimer_->cancelTimeout();
+        if(s->wclScanTimer_)s->wclScanTimer_->cancelTimeout();
+        s->quiesce(true);
+        if(s->bsdInterface_)s->bsdInterface_->setLinkState(kIO80211NetworkLinkDown);
+        if(s->airPortIf_)s->airPortIf_->handleWCLLink(false);
+        s->powerDownWCLHardware();
+        s->sleeping_=true;
+        return kIOReturnSuccess;
+    case Wake:
+        s->sleeping_=false;
+        if(s->power_state_&&!s->closing_)
+            (void)s->enableStation();
+        return kIOReturnSuccess;
+#else
     case Sleep:s->quiesce(true);s->sleeping_=true;return kIOReturnSuccess;
     case Wake:s->sleeping_=false;/* The app restores a saved profile from the user's keychain. */return kIOReturnSuccess;
+#endif
     default:return kIOReturnBadArgument;
     }
 }
@@ -2660,6 +2778,7 @@ IOCommandGate *RTWUSBController::copyGate(IOWorkLoop **loop) {
     if(gate&&loop_){gate->retain();*loop=loop_;(*loop)->retain();}else gate=nullptr;
     IOLockUnlock(lifecycleLock_);return gate;
 }
+#ifndef AIRPORT_WCL
 IOReturn RTWUSBController::enable(IONetworkInterface*interface) {
     IOWorkLoop*lease=nullptr;auto*gate=copyGate(&lease);if(!gate||interface!=netif_){if(gate)gate->release();if(lease)lease->release();return kIOReturnNotReady;}
     IOReturn result=gate->runAction(gated,(void*)Enable);gate->release();lease->release();return result;
@@ -2668,6 +2787,7 @@ IOReturn RTWUSBController::disable(IONetworkInterface*) {
     IOWorkLoop*lease=nullptr;auto*gate=copyGate(&lease);if(!gate)return kIOReturnNotReady;
     IOReturn result=gate->runAction(gated,(void*)Disable);gate->release();lease->release();return result;
 }
+#endif
 UInt32 RTWUSBController::outputPacket(mbuf_t packet,void*) {
     IOWorkLoop*lease=nullptr;auto*gate=copyGate(&lease);if(!gate){if(packet)mbuf_freem(packet);return kIOReturnOutputDropped;}
     OutputCall call{packet,false};
@@ -2682,12 +2802,16 @@ IOReturn RTWUSBController::controlRequest(uint32_t selector,const void*input,siz
 }
 
 IOReturn RTWUSBController::newUserClient(task_t task,void*security,UInt32 type,OSDictionary*properties,IOUserClient**handler) {
+#ifdef AIRPORT_WCL
+    return super::newUserClient(task,security,type,properties,handler);
+#else
     if(!handler)return kIOReturnBadArgument;*handler=nullptr;if(isInactive()||!attached_)return kIOReturnNotReady;
     auto*client=new RTWUserClient;if(!client)return kIOReturnNoMemory;
     if(!client->initWithTask(task,security,type,properties)){client->release();return kIOReturnNotPrivileged;}
     if(!client->attach(this)){client->release();return kIOReturnError;}
     if(!client->start(this)){client->detach(this);client->release();return kIOReturnError;}
     *handler=client;return kIOReturnSuccess;
+#endif
 }
 IOReturn RTWUSBController::message(UInt32 type,IOService*provider,void*argument) {
     if((type==kIOMessageServiceIsTerminated||type==kIOMessageServiceIsRequestingClose)&&(provider==usb_||is8192DUUSBProvider(provider))){
@@ -2713,6 +2837,9 @@ IOReturn RTWUSBController::message(UInt32 type,IOService*provider,void*argument)
     return super::message(type,provider,argument);
 }
 IOReturn RTWUSBController::setPowerState(unsigned long state,IOService*) {
+#ifdef AIRPORT_WCL
+    if(closing_)return kIOPMAckImplied;
+#endif
     IOWorkLoop*lease=nullptr;auto*gate=copyGate(&lease);if(gate){gate->runAction(gated,(void*)(state?Wake:Sleep));gate->release();lease->release();}return kIOPMAckImplied;
 }
 void RTWUSBController::reportStartStage(const char *stage, IOReturn result) {
@@ -2727,27 +2854,93 @@ void RTWUSBController::reportStartStage(const char *stage, IOReturn result) {
     IOLog("[macOS-RTL-WIFI 1.0.16] start stage=%s result=0x%08x\n",stage,(unsigned)result);
 }
 bool RTWUSBController::start(IOService*provider) {
+#ifdef AIRPORT_WCL
+    IOLog("RTWAirPort: native macOS 26 Tahoe WCL driver starting (Darwin %d.%d)\n",version_major,version_minor);
+#else
     IOLog("RtWlanUCompat: compat shim build R28-monterey-vtable (2026-11-11) active, Darwin %d.%d\n",version_major,version_minor);
+#endif
     reportStartStage("entry");
+#ifdef AIRPORT_WCL
+    auto *wrapper = OSDynamicCast(RTWUSBWrapper, provider);
+    if (!wrapper || !wrapper->usbInterface() || !wrapper->workQueue()) {
+        reportStartStage("usb-wrapper", kIOReturnBadArgument);
+        return false;
+    }
+    workQueue_ = wrapper->workQueue();
+    workQueue_->retain();
+    IOReturn runtimeResult = RTWNet80211AcquireWithLoop(workQueue_, &loop_);
+#else
     IOReturn runtimeResult=RTWNet80211Acquire(&loop_);
-    if(runtimeResult!=kIOReturnSuccess){reportStartStage("stack-runtime",runtimeResult);return false;}runtimeLease_=true;
+#endif
+    if(runtimeResult!=kIOReturnSuccess){reportStartStage("stack-runtime",runtimeResult);
+#ifdef AIRPORT_WCL
+        workQueue_->release();workQueue_=nullptr;
+#endif
+        return false;}runtimeLease_=true;
     lifecycleLock_=IOLockAlloc();completionLock_=IOSimpleLockAlloc();
     // The priority-only allocator is exported by the private KPI on macOS 26.
     // The public Mach allocator preserves the same priority and zero options.
     cleanupCall_=thread_call_allocate_with_options(deferredCleanup,this,THREAD_CALL_PRIORITY_KERNEL,0);
     reenumCall_=thread_call_allocate_with_options(reenumerateCall,this,THREAD_CALL_PRIORITY_KERNEL,0);
     if(!lifecycleLock_||!loop_||!completionLock_||!cleanupCall_||!reenumCall_){reportStartStage("locks-workloop",kIOReturnNoMemory);releasePlatform();return false;}
+#ifdef AIRPORT_WCL
+    UInt8 builtIn = 0;
+    if (OSData *bi = OSData::withBytes(&builtIn, sizeof(builtIn))) {
+        setProperty("built-in", bi);
+        bi->release();
+    }
+    setProperty("DriverKitDriver", kOSBooleanFalse);
+    if (!initCCLogs()) {
+        reportStartStage("cc-logs", kIOReturnNoResources);
+        releasePlatform();
+        return false;
+    }
+#endif
     if(!super::start(provider)){reportStartStage("network-super-start",kIOReturnError);releasePlatform();return false;}
+#ifdef AIRPORT_WCL
+    usb_ = wrapper->usbInterface();
+#else
     usb_=OSDynamicCast(IOUSBHostInterface,provider);
+#endif
     if(!usb_||!usb_->open(this)){reportStartStage("usb-open",kIOReturnNotOpen);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     usbOpened_=present_=true;
     gate_=IOCommandGate::commandGate(this);completionEvent_=IOInterruptEventSource::interruptEventSource(this,completionAction);
     scanTimer_=IOTimerEventSource::timerEventSource(this,scanAction);calibTimer_=IOTimerEventSource::timerEventSource(this,calibAction);watchdogTimer_=IOTimerEventSource::timerEventSource(this,watchdogAction);
     rescueTimer_=IOTimerEventSource::timerEventSource(this,bootRescueTick);
+#ifdef AIRPORT_WCL
+    wclScanTimer_=IOTimerEventSource::timerEventSource(this,wclScanDoneAction);
+    if(!wclScanTimer_||loop_->addEventSource(wclScanTimer_)!=kIOReturnSuccess){reportStartStage("wcl-scan-timer",kIOReturnNoResources);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    wclScanTimer_->enable();
+#endif
     if(!gate_||!completionEvent_||!scanTimer_||!calibTimer_||!watchdogTimer_||!rescueTimer_||loop_->addEventSource(gate_)!=kIOReturnSuccess||loop_->addEventSource(completionEvent_)!=kIOReturnSuccess||loop_->addEventSource(scanTimer_)!=kIOReturnSuccess||loop_->addEventSource(calibTimer_)!=kIOReturnSuccess||loop_->addEventSource(watchdogTimer_)!=kIOReturnSuccess||loop_->addEventSource(rescueTimer_)!=kIOReturnSuccess){reportStartStage("event-sources",kIOReturnNoResources);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     completionEvent_->enable();rtw_transfer_reset(&ledger_);
     if(!taskq_is_initialized(systq)){reportStartStage("taskqueue",kIOReturnNoResources);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     if(gate_->runAction(gated,(void*)Initialize)!=kIOReturnSuccess){gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+#ifdef AIRPORT_WCL
+    OSDictionary*media=OSDictionary::withCapacity(2);
+    IONetworkMedium*wifiMedium=IONetworkMedium::medium(kIOMediumIEEE80211,54000000);
+    IONetworkMedium*noneMedium=IONetworkMedium::medium(kIOMediumIEEE80211None,0);
+    bool mediumOK=media&&wifiMedium&&noneMedium&&IONetworkMedium::addMedium(media,wifiMedium)&&IONetworkMedium::addMedium(media,noneMedium)&&publishMediumDictionary(media)&&setCurrentMedium(wifiMedium)&&setSelectedMedium(wifiMedium);
+    if(wifiMedium)wifiMedium->release();if(noneMedium)noneMedium->release();if(media)media->release();
+    if(!mediumOK){reportStartStage("airport-medium",kIOReturnError);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    airPortIf_=new RTWAirPortSkywalkInterface;
+    if(!airPortIf_||!airPortIf_->init(this)){reportStartStage("airport-skywalk-init",kIOReturnError);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    airPortIf_->setInterfaceRole(1);
+    airPortIf_->setInterfaceId(1);
+    if(!airPortIf_->attach(this)){reportStartStage("airport-skywalk-attach",kIOReturnError);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    if(!attachInterface(airPortIf_,this)){reportStartStage("airport-skywalk-iface-attach",kIOReturnError);airPortIf_->detach(this);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    if(!IONetworkController::attachInterface((IONetworkInterface**)&bsdInterface_,false)||!bsdInterface_){reportStartStage("airport-bsd-attach",kIOReturnError);if(bsdInterface_){bsdInterface_->release();bsdInterface_=nullptr;}detachInterface(airPortIf_,true);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    netif_=bsdInterface_;
+    struct IOSkywalkEthernetInterface::RegistrationInfo registInfo{};
+    if(!airPortIf_->initRegistrationInfo(&registInfo,1,sizeof(registInfo))){reportStartStage("airport-reginfo",kIOReturnError);detachInterface(bsdInterface_,true);bsdInterface_->release();bsdInterface_=nullptr;netif_=nullptr;detachInterface(airPortIf_,true);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    airPortIf_->mExpansionData->fRegistrationInfo=(struct IOSkywalkNetworkInterface::RegistrationInfo*)IOMalloc(sizeof(struct IOSkywalkNetworkInterface::RegistrationInfo));
+    airPortIf_->mExpansionData2->fRegistrationInfo=(struct IOSkywalkEthernetInterface::RegistrationInfo*)IOMalloc(sizeof(struct IOSkywalkEthernetInterface::RegistrationInfo));
+    if(!airPortIf_->mExpansionData->fRegistrationInfo||!airPortIf_->mExpansionData2->fRegistrationInfo){reportStartStage("airport-reginfo-mem",kIOReturnNoMemory);detachInterface(bsdInterface_,true);bsdInterface_->release();bsdInterface_=nullptr;netif_=nullptr;detachInterface(airPortIf_,true);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+    memcpy(airPortIf_->mExpansionData->fRegistrationInfo,&registInfo,sizeof(registInfo));
+    memcpy(airPortIf_->mExpansionData2->fRegistrationInfo,&registInfo,sizeof(registInfo));
+    if(airPortIf_->getInterfaceRole()==1)airPortIf_->deferBSDAttach(true);
+    if(!airPortIf_->start(this)){reportStartStage("airport-skywalk-start",kIOReturnError);detachInterface(airPortIf_,true);OSSafeReleaseNULL(airPortIf_);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+#else
     OSDictionary*media=OSDictionary::withCapacity(1);IONetworkMedium*automatic=IONetworkMedium::medium(kIOMediumEthernetAuto,0);
     bool mediumOK=media&&automatic&&IONetworkMedium::addMedium(media,automatic)&&publishMediumDictionary(media)&&setSelectedMedium(automatic);
     if(automatic)automatic->release();if(media)media->release();
@@ -2755,15 +2948,25 @@ bool RTWUSBController::start(IOService*provider) {
     if(!mediumOK||!attachInterface(&interface,false)){reportStartStage("ethernet-attach",kIOReturnError);gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
     netif_=OSDynamicCast(IOEthernetInterface,interface);
     if(!netif_){reportStartStage("ethernet-type",kIOReturnUnsupported);detachInterface(interface,true);interface->release();gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
+#endif
+#ifndef AIRPORT_WCL
     static IOPMPowerState states[2]{};states[0].version=1;states[1].version=1;states[1].capabilityFlags=kIOPMPowerOn|kIOPMDeviceUsable;states[1].inputPowerRequirement=kIOPMPowerOn;states[1].outputPowerCharacter=kIOPMPowerOn;
     PMinit();powerManaged_=true;provider->joinPMtree(this);
     if(registerPowerDriver(this,states,2)!=kIOReturnSuccess){reportStartStage("power-register",kIOReturnError);PMstop();powerManaged_=false;gate_->runAction(gated,(void*)Shutdown);releasePlatform();super::stop(provider);markTeardownReady();return false;}
-    super::setLinkStatus(kIONetworkLinkValid);reportStartStage("ready");registerService();netif_->registerService();
+#endif
+    super::setLinkStatus(kIONetworkLinkValid);reportStartStage("ready");
+#ifdef AIRPORT_WCL
+    if(bsdInterface_)bsdInterface_->registerService();
+    registerService();
+    bootAttachCompleteMS_=nowMS();
+#else
+    registerService();netif_->registerService();
     /* 1.0.6 boot rescue: from here the attach has 12 minutes to prove
      * itself. The first tick waits 15 s so a clean boot (configd enabling
      * the interface + a fast association) always beats the rescue. */
     bootAttachCompleteMS_=nowMS();bootRescueArmed_=true;
     rescueTimer_->setTimeoutMS(15000);
+#endif
     return true;
 }
 void RTWUSBController::shutdownPlatform() {
@@ -2796,14 +2999,28 @@ void RTWUSBController::releasePlatform() {
      * if already running, held alive by the schedule retain until its own
      * release balances it; the body exits on a null gate after teardown. */
     if(reenumCall_){thread_call_cancel(reenumCall_);thread_call_free(reenumCall_);reenumCall_=nullptr;}
+#ifdef AIRPORT_WCL
+    if(airPortIf_){airPortIf_->stopWCL();detachInterface(airPortIf_,true);OSSafeReleaseNULL(airPortIf_);}
+    bsdInterface_=nullptr;
+    if(netif_){netif_->release();netif_=nullptr;}stats_=nullptr;
+    releaseCCLogs();
+#else
     if(netif_){detachInterface(netif_,true);netif_->release();netif_=nullptr;}stats_=nullptr;
+#endif
     IOCommandGate *oldGate=gate_;
     if(lifecycleLock_){IOLockLock(lifecycleLock_);oldGate=gate_;gate_=nullptr;IOLockUnlock(lifecycleLock_);}
     if(loop_){
+#ifdef AIRPORT_WCL
+        IOEventSource*events[]={scanTimer_,calibTimer_,watchdogTimer_,rescueTimer_,wclScanTimer_,completionEvent_,oldGate};
+#else
         IOEventSource*events[]={scanTimer_,calibTimer_,watchdogTimer_,rescueTimer_,completionEvent_,oldGate};
+#endif
         for(auto*event:events)if(event){if(event!=oldGate)event->disable();if(event->getWorkLoop()==loop_)loop_->removeEventSource(event);event->release();}
     }
     scanTimer_=calibTimer_=watchdogTimer_=nullptr;rescueTimer_=nullptr;completionEvent_=nullptr;gate_=nullptr;
+#ifdef AIRPORT_WCL
+    wclScanTimer_=nullptr;
+#endif
     if(rxPipe_){rxPipe_->release();rxPipe_=nullptr;}for(auto*&p:txPipes_)if(p){p->release();p=nullptr;}
     closeUSBProvider();
     if(lifecycleLock_)IOLockLock(lifecycleLock_);
@@ -2819,8 +3036,14 @@ void RTWUSBController::releasePlatform() {
     release88Storage();
     release8812Storage();
     if(runtimeLease_){runtimeLease_=false;RTWNet80211Release();}
+#ifdef AIRPORT_WCL
+    if(workQueue_){workQueue_->release();workQueue_=nullptr;}
+#endif
 }
 void RTWUSBController::stop(IOService*provider) {
+#ifdef AIRPORT_WCL
+    if(airPortIf_)airPortIf_->stopWCL();
+#endif
     if(powerManaged_){PMstop();powerManaged_=false;}
     if(gate_)gate_->runAction(gated,(void*)Shutdown);
     releasePlatform();super::stop(provider);markTeardownReady();
@@ -2834,6 +3057,7 @@ void RTWUSBController::free() {releasePlatform();if(lifecycleLock_){IOLockFree(l
 #include "RTW8192FUBackend.inc"
 #include "RTW8710BUBackend.inc"
 #include "RTW8723BUBackend.inc"
+#include "AirPort/RTWAirPortControllerMethods.inc"
 
 // Called while the shared WorkLoop is gated. Never free a WorkLoop, an
 // Ethernet child or a USB descriptor from its own completion callback.
@@ -2947,6 +3171,9 @@ void RTWUSBController::considerSessionRescue() {
 void RTWUSBController::bootRescueTick(OSObject *o,IOTimerEventSource*) {
     auto*s=static_cast<RTWUSBController*>(o);
     if(!s->rescueTimer_||s->stopping_||s->closing_||s->sleeping_)return;
+#ifdef AIRPORT_WCL
+    if(!s->power_state_)return;
+#endif
     const uint64_t now=nowMS();
     /* 1.0.11: do NOT cancel when bootEverAuthorized_ - a flappy association
      * (brief RUN then drop) must stay rescuable. The timer keeps ticking;

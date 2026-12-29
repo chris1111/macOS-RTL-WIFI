@@ -195,6 +195,56 @@ rtwlegacy_r88e_power_on(struct rtwn_softc *sc)
 	return rtwn_io_error(sc);
 }
 
+#ifdef AIRPORT_WCL
+int
+rtw88e_power_off(struct rtwn_softc *sc)
+{
+	int ntries;
+
+	if (!valid(sc) || !(sc->chip & RTWN_CHIP_88E))
+		return EINVAL;
+	if (rtwn_io_error(sc))
+		return rtwn_io_error(sc);
+
+	/* Pause TX, disable TX report timer, RF, and MAC/DMA blocks. */
+	urtwn_write_1(sc, R92C_TXPAUSE, R92C_TXPAUSE_ALL);
+	urtwn_write_1(sc, R88E_TX_RPT_CTRL,
+	    urtwn_read_1(sc, R88E_TX_RPT_CTRL) &
+	    ~(R88E_TX_RPT_CTRL_EN | R88E_TX_RPT_CTRL_TIMER_EN));
+	urtwn_write_1(sc, R92C_RF_CTRL, 0);
+	urtwn_write_2(sc, R92C_CR, 0);
+
+	/* Reset BB and 8051 MCU, clear firmware download status. */
+	urtwn_write_2(sc, R92C_SYS_FUNC_EN,
+	    urtwn_read_2(sc, R92C_SYS_FUNC_EN) &
+	    ~(R92C_SYS_FUNC_EN_BBRSTB | R92C_SYS_FUNC_EN_BB_GLB_RST |
+	      R92C_SYS_FUNC_EN_CPUEN));
+	urtwn_write_1(sc, R92C_MCUFWDL, 0);
+	if (rtwn_io_error(sc))
+		return rtwn_io_error(sc);
+
+	/* Switch LDO to low-power mode, power off MAC FSM, and suspend WL. */
+	urtwn_write_1(sc, R92C_LPLDO_CTRL,
+	    urtwn_read_1(sc, R92C_LPLDO_CTRL) | 0x10);
+	urtwn_write_2(sc, R92C_APS_FSMCO,
+	    urtwn_read_2(sc, R92C_APS_FSMCO) | R92C_APS_FSMCO_APFM_OFF);
+	for (ntries = 0; ntries < 50; ntries++) {
+		if (rtwn_io_error(sc))
+			return rtwn_io_error(sc);
+		if (!(urtwn_read_2(sc, R92C_APS_FSMCO) &
+		    R92C_APS_FSMCO_APFM_OFF))
+			break;
+		rtwn_delay(sc, 100);
+	}
+	if (!rtwn_io_error(sc)) {
+		urtwn_write_2(sc, R92C_APS_FSMCO,
+		    urtwn_read_2(sc, R92C_APS_FSMCO) |
+		    R92C_APS_FSMCO_AFSM_HSUS);
+	}
+	return rtwn_io_error(sc);
+}
+#endif
+
 static int
 rtwlegacy_llt_write(struct rtwn_softc *sc, uint32_t addr, uint32_t data)
 {

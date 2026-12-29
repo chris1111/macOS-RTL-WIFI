@@ -1,8 +1,16 @@
 #pragma once
 /* RTL8192EU USB station controller. The imported net80211 stack owns RSN,
  * software CCMP, replay checks and controlled-port authorization. */
+#ifdef AIRPORT_WCL
+#include "RTWAirport26.h"
+#include "AirPort/RTWAirPortEthernetInterface.hpp"
+#include "AirPort/RTWAirPortSkywalkInterface.hpp"
+#include "AirPort/RTWUSBWrapper.hpp"
+#include "AirPort/RTWWCL.hpp"
+#else
 #include <IOKit/network/IOEthernetController.h>
 #include <IOKit/network/IOEthernetInterface.h>
+#endif
 #include <IOKit/IOWorkLoop.h>
 #include <IOKit/IOCommandGate.h>
 #include <IOKit/IOInterruptEventSource.h>
@@ -44,7 +52,11 @@
 #include "rtw/RTW88USBDataPath.h"
 #include <net80211/ieee80211_amrr.h>
 
+#ifdef AIRPORT_WCL
+class RTWUSBController : public IO80211Controller {
+#else
 class RTWUSBController : public IOEthernetController {
+#endif
     OSDeclareDefaultStructors(RTWUSBController)
 public:
     bool start(IOService *) override;
@@ -52,8 +64,66 @@ public:
     void free() override;
     IOWorkLoop *getWorkLoop() const override;
     IOReturn getHardwareAddress(IOEthernetAddress *) override;
+#ifdef AIRPORT_WCL
+    bool init(OSDictionary *properties = nullptr) override;
+    IOReturn setHardwareAddress(const void *addr, UInt32 addrBytes) override;
+    IOReturn enable(IO80211SkywalkInterface *);
+    IOReturn disable(IO80211SkywalkInterface *);
+    bool createWorkQueue() override;
+    IO80211WorkQueue *getWorkQueue() const override;
+    IONetworkInterface *createInterface() override;
+    IOReturn outputStart(IONetworkInterface *interface, IOOptionBits options);
+    IOReturn networkInterfaceNotification(IONetworkInterface *interface, uint32_t type, void *argument);
+    const OSString *newVendorString() const override;
+    const OSString *newModelString() const override;
+    bool requiresExplicitMBufRelease() override { return false; }
+    bool flowIdSupported() override { return false; }
+    SInt32 monitorModeSetEnabled(bool, UInt) override { return kIOReturnSuccess; }
+    IOReturn requestQueueSizeAndTimeout(unsigned short *, unsigned short *) override { return kIOReturnSuccess; }
+    bool getLogPipes(CCPipe **, CCPipe **, CCPipe **) override;
+    CCLogStream *getLogger() const override { return driverLogger_; }
+    CommonFaultReporter *getFaultReporterFromDriver() override;
+    SInt32 enableFeature(IO80211FeatureCode, void *) override;
+    bool isCommandProhibited(int) override { return false; }
+    SInt32 handleCardSpecific(IO80211SkywalkInterface *, unsigned long, void *, bool) override { return 0; }
+    SInt32 apple80211_ioctl(IO80211SkywalkInterface *, unsigned long, void *, bool, bool) { return kIOReturnUnsupported; }
+    SInt32 apple80211SkywalkRequest(UInt, int, IO80211SkywalkInterface *, void *) { return kIOReturnUnsupported; }
+    SInt32 apple80211SkywalkRequest(UInt, int, IO80211SkywalkInterface *, void *, void *) { return kIOReturnUnsupported; }
+    IOReturn getDRIVER_VERSION(IO80211SkywalkInterface *i, apple80211_version_data *d) override { return getDRIVER_VERSION((OSObject *)i, d); }
+    IOReturn getHARDWARE_VERSION(IO80211SkywalkInterface *i, apple80211_version_data *d) override { return getHARDWARE_VERSION((OSObject *)i, d); }
+    IOReturn getCARD_CAPABILITIES(IO80211SkywalkInterface *i, apple80211_capability_data *d) override { return getCARD_CAPABILITIES((OSObject *)i, d); }
+    IOReturn getPOWER(IO80211SkywalkInterface *i, apple80211_power_data *d) override { return getPOWER((OSObject *)i, d); }
+    IOReturn setPOWER(IO80211SkywalkInterface *i, apple80211_power_data *d) override { return setPOWER((OSObject *)i, d); }
+    IOReturn getCOUNTRY_CODE(IO80211SkywalkInterface *i, apple80211_country_code_data *d) override { return getCOUNTRY_CODE((OSObject *)i, d); }
+    IOReturn setCOUNTRY_CODE(IO80211SkywalkInterface *i, apple80211_country_code_data *d) override { return setCOUNTRY_CODE((OSObject *)i, d); }
+    IOReturn setGET_DEBUG_INFO(IO80211SkywalkInterface *, apple80211_debug_command *) override { return kIOReturnSuccess; }
+    IOReturn getDRIVER_VERSION(OSObject *, apple80211_version_data *);
+    IOReturn getHARDWARE_VERSION(OSObject *, apple80211_version_data *);
+    IOReturn getCARD_CAPABILITIES(OSObject *, apple80211_capability_data *);
+    IOReturn getPOWER(OSObject *, apple80211_power_data *);
+    IOReturn setPOWER(OSObject *, apple80211_power_data *);
+    IOReturn getCOUNTRY_CODE(OSObject *, apple80211_country_code_data *);
+    IOReturn setCOUNTRY_CODE(OSObject *, apple80211_country_code_data *);
+
+    /* Helpers invoked by RTWAirPortSkywalkInterface */
+    ieee80211com *ieee80211Controller() { return &core_.sc_ic; }
+    const ieee80211com *ieee80211Controller() const { return &core_.sc_ic; }
+    bool isStationReady() const;
+    bool isStationRunning() const { return running_ && enabled_; }
+    uint8_t getTxNSS() const;
+    int getRSSIdBm(const ieee80211_node *ni) const;
+    int getNoiseFloor() const { return -95; }
+    UInt32 currentLinkStatus() const { return currentStatus_; }
+    IOTimerEventSource *scanDoneTimer() const { return wclScanTimer_; }
+    void markWCLJoinRequested(bool active, bool voluntaryDisassoc = false);
+    IOReturn ensureStationEnabled();
+    IOReturn wclScanStart();
+    void wclLeaveNetwork();
+    void wclNotifyDriverState(int evt);
+#else
     IOReturn enable(IONetworkInterface *) override;
     IOReturn disable(IONetworkInterface *) override;
+#endif
     UInt32 outputPacket(mbuf_t, void *) override;
     UInt32 getFeatures() const override;
     IOReturn getPacketFilters(const OSSymbol *, UInt32 *) const override;
@@ -64,8 +134,13 @@ public:
                        UInt64 = 0, OSData * = nullptr) override;
     IOReturn message(UInt32, IOService *, void * = nullptr) override;
     IOReturn setPowerState(unsigned long, IOService *) override;
+#ifdef AIRPORT_WCL
+    IOReturn registerWithPolicyMaker(IOService *policyMaker) override;
+    void systemWillShutdown(IOOptionBits specifier) override;
+#endif
     IOReturn newUserClient(task_t, void *, UInt32, OSDictionary *, IOUserClient **) override;
     IOReturn controlRequest(uint32_t, const void *, size_t, void *, size_t *);
+#ifndef AIRPORT_WCL
     /* ---- IONetworkController vtable ABI bridge (R28-monterey-vtable) ----
      * The inherited IONetworkController vtable differs across macOS releases:
      *   Monterey (Darwin 21) keeps the private-SPI layout - slots for
@@ -94,6 +169,7 @@ public:
     void _RESERVEDIONetworkController5() override;
     mbuf_t allocatePacketNoWait(UInt32) override;
     IOReturn setHardwareAssists(UInt32, UInt32) override;
+#endif
 protected:
     bool configureInterface(IONetworkInterface *) override;
     IOOutputQueue *createOutputQueue() override;
@@ -104,7 +180,11 @@ private:
                          /* 1.0.5/1.0.6: captures the device provider for the
                           * software re-plug while the gate is held; the
                           * re-enumeration itself runs off-gate. */
-                         SoftwareReplug };
+                         SoftwareReplug
+#ifdef AIRPORT_WCL
+                         , SystemShutdown, SystemShutdownDrain
+#endif
+                       };
     struct Transfer {
         RTWUSBController *owner;
         IOBufferMemoryDescriptor *memory;
@@ -165,6 +245,35 @@ private:
     uint8_t acRSSI_ = 0, acChannel_ = 0;
     device device_{};
     IOEthernetInterface *netif_ = nullptr;
+#ifdef AIRPORT_WCL
+    IO80211WorkQueue *workQueue_ = nullptr;
+    RTWAirPortSkywalkInterface *airPortIf_ = nullptr;
+    RTWAirPortEthernetInterface *bsdInterface_ = nullptr;
+    IOTimerEventSource *wclScanTimer_ = nullptr;
+    CCPipe *driverLogPipe_ = nullptr;
+    CCPipe *driverDataPathPipe_ = nullptr;
+    CCPipe *driverSnapshotsPipe_ = nullptr;
+    CCLogStream *driverLogger_ = nullptr;
+    CCStream *driverFaultStream_ = nullptr;
+    CCFaultReporter *driverCoreFaultReporter_ = nullptr;
+    IO80211FaultReporter *driverFaultReporter_ = nullptr;
+    bool driverLogPipeStarted_ = false;
+    bool driverDataPathPipeStarted_ = false;
+    bool driverSnapshotsPipeStarted_ = false;
+    uint8_t power_state_ = 0;
+    UInt32 currentStatus_ = 0;
+    bool disassocIsVoluntary_ = false;
+    IOService *pmPolicyMaker_ = nullptr;
+    char geo_location_cc_[3]{};
+    bool initCCLogs();
+    void releaseCCLogs();
+    void powerDownWCLHardware();
+    static void airPortEventHandler(ieee80211com *, int, void *);
+    static void wclScanDoneAction(OSObject *, IOTimerEventSource *);
+    static IOReturn setLinkStateWCLGated(OSObject *, void *, void *, void *, void *);
+    static IOReturn setPowerWCLGated(OSObject *, void *, void *, void *, void *);
+    static IOReturn setHardwareAddrWCLGated(OSObject *, void *, void *, void *, void *);
+#endif
     IONetworkStats *stats_ = nullptr;
     IOEthernetAddress mac_{};
     IOReturn usbError_ = kIOReturnSuccess;

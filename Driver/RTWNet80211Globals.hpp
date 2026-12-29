@@ -17,6 +17,7 @@ extern IOCommandGate *RTWNet80211CommandGate;
  * controller's event sources. The final release asynchronously drains systq
  * before clearing globals. Acquire returns Busy during that final drain. */
 IOReturn RTWNet80211Acquire(IOWorkLoop **retainedLoop);
+IOReturn RTWNet80211AcquireWithLoop(IOWorkLoop *externalLoop, IOWorkLoop **retainedLoop);
 void RTWNet80211Release();
 
 #endif

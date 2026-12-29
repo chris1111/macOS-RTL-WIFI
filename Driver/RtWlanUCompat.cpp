@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef AIRPORT_WCL
 /* Realtek utility compatibility engine. See RtWlanUCompat.h for the wire
  * protocol this implements and where it was recovered from. */
 #include "RtWlanUCompat.h"
@@ -1042,3 +1043,4 @@ void purgePendingJoin() {
 }
 
 } /* namespace RtwWlanUCompat */
+#endif

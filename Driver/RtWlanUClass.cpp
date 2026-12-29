@@ -16,6 +16,7 @@
  * RTWUserClient::externalMethod.
  */
 
+#ifndef AIRPORT_WCL
 #include "RTWUSBController.hpp"
 
 class RtWlanU : public RTWUSBController {
@@ -23,3 +24,4 @@ class RtWlanU : public RTWUSBController {
 };
 
 OSDefineMetaClassAndStructors(RtWlanU, RTWUSBController)
+#endif
